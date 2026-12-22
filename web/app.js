@@ -128,7 +128,19 @@ const begin = attempt(async extra => {
 });
 
 // ---------------------------------------------------------------- opening a run
-async function show(id) {
+/** A link can point at a run, or at one word in it: #run or #run@line */
+function open(hash = location.hash) {
+  const [id, line] = hash.slice(1).split("@");
+  if (id && id === S.id && S.film?.ticks.length) return line ? moveTo(+line) : go(S.film.ticks.length - 1, { jump: true, live: S.open });
+  return show(id || null, line && +line);
+}
+function moveTo(line) {
+  const t = S.film.ticks.find(t => t.A && t.ev.i >= line);
+  if (!t) return go(S.film.ticks.length - 1, { jump: true });
+  S.focus = t.A;
+  go(t.i, { ghost: true, jump: true });
+}
+async function show(id, line) {
   const token = ++S.token;
   Object.assign(S, { id, film: null, next: 0, open: true, live: true, playing: false, focus: null, hover: null, pick: null });
   document.body.classList.remove("open");
@@ -166,7 +178,7 @@ async function show(id) {
     if (first && !more) {
       first = false;
       S.live = open;
-      f.seek(f.ticks.length - 1); land(); S.dirty = true;
+      if (line) moveTo(line); else { f.seek(f.ticks.length - 1); land(); S.dirty = true; }
     }
     if (open !== S.open || !more) { const ended = S.open && !open; S.open = open; bar(); if (ended) refresh().catch(() => {}); }
     if (!open && !more) { await new Promise(z => { S.wake = z; }); } // finished: sleep until someone says or reads something
@@ -189,6 +201,8 @@ function go(i, how = {}) {
   if (!how.play) S.playing = false;
   $("#cols").classList.toggle("ghost", !!how.ghost);
   f.seek(i);
+  const here = `#${S.id}` + (how.ghost ? `@${f.ticks[i]?.ev.i}` : "");
+  if (location.hash !== here) history.replaceState(null, "", here);
   if (how.jump) { for (const A of f.order) A.follow = true; land(); } else if (!how.still) f.scroll();
   S.dirty = true;
   bar();
@@ -585,11 +599,11 @@ function wire() {
     else if (e.key === "Escape") setView("story");
   });
   addEventListener("resize", () => { S.dirty = true; });
-  addEventListener("hashchange", () => show(location.hash.slice(1) || null));
+  addEventListener("hashchange", () => open());
 }
 
 wire(); colours();
 requestAnimationFrame(frame);
-refresh().catch(e => { $("#where").textContent = e.message; toast(e.message); }).finally(() => { show(location.hash.slice(1) || null); if (S.state) bar(); });
+refresh().catch(e => { $("#where").textContent = e.message; toast(e.message); }).finally(() => { open(); if (S.state) bar(); });
 setInterval(() => { if (!document.hidden && !S.film) refresh().catch(() => {}); }, 5000);
 window.BW = S; // for the curious
