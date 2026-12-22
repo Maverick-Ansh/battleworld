@@ -26,6 +26,12 @@ import torch.nn.functional as F
 from .lean import Lean
 
 LENS_REPO = "neuronpedia/jacobian-lens"
+
+def half() -> torch.dtype:
+    """bfloat16 where the chip really has it. A T4 only pretends to, slowly."""
+    return torch.bfloat16 if torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
+
+
 KERNEL = 4  # width of the short convolution in front of every DeltaNet layer
 
 
@@ -177,15 +183,15 @@ class Glass:
         from transformers import AutoTokenizer, Qwen3_5ForCausalLM
         self.name, self.device, self.quant = name, torch.device(device), quant
         self.tok = AutoTokenizer.from_pretrained(name)
-        kw = {}
+        kw, self.dt = {}, half()
         if quant == "nf4":
             from transformers import BitsAndBytesConfig
             kw["quantization_config"] = BitsAndBytesConfig(
-                load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
+                load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=self.dt,
                 llm_int8_skip_modules=["lm_head"])
         t0 = time.time()
         self.hf = Qwen3_5ForCausalLM.from_pretrained(
-            name, dtype=torch.bfloat16, device_map={"": device}, attn_implementation="sdpa", **kw).eval()
+            name, dtype=self.dt, device_map={"": device}, attn_implementation="sdpa", **kw).eval()
         for p in self.hf.parameters():
             p.requires_grad_(False)
         m = self.hf.model
@@ -253,7 +259,7 @@ class Glass:
             z = taps
         else:
             z = self.lens.carry(taps)
-        z = self.norm(z.to(self.head.weight.dtype if self.head.weight.is_floating_point() else torch.bfloat16))
+        z = self.norm(z.to(self.head.weight.dtype if self.head.weight.is_floating_point() else self.dt))
         lg = self.head(z).float()
         lp = lg - lg.logsumexp(-1, keepdim=True)
         v, i = lp.topk(self.lens_k, dim=-1)

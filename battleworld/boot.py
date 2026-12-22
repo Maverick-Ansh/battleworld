@@ -22,9 +22,14 @@ P: dict[str, subprocess.Popen] = {}
 
 
 def secret(name: str) -> str:
-    """An environment variable, or a Colab secret, or nothing."""
+    """An environment variable, a Kaggle secret, a Colab secret, or nothing."""
     if os.environ.get(name):
         return os.environ[name]
+    try:
+        from kaggle_secrets import UserSecretsClient
+        return UserSecretsClient().get_secret(name) or ""
+    except Exception:
+        pass
     try:
         from google.colab import userdata
         return userdata.get(name) or ""
@@ -35,7 +40,12 @@ def secret(name: str) -> str:
 def pick() -> list[str]:
     """What fits on this GPU."""
     import torch
+    n = torch.cuda.device_count()
+    if not n:
+        raise SystemExit("There is no GPU here. Choose one in the notebook's settings and run this cell again.")
     gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+    if n > 1 and gb < 21:
+        return ["Qwen/Qwen3.5-9B:nf4", "Qwen/Qwen3.5-4B"]
     if gb > 38:
         return ["Qwen/Qwen3.5-9B", "Qwen/Qwen3.5-4B", "Qwen/Qwen3.5-2B"]
     if gb > 21:
@@ -64,7 +74,7 @@ def _stop(name):
         cmd = Path(f"/proc/{pid}/cmdline").read_text()
     except (OSError, ValueError):
         return
-    if {"engine": "battleworld.engine", "arena": "battleworld.server", "tunnel": "cloudflared"}[name] in cmd:
+    if {"arena": "battleworld.server", "tunnel": "cloudflared"}.get(name, "battleworld.engine") in cmd:
         os.kill(pid, signal.SIGTERM)
         for _ in range(100):
             try:
@@ -94,22 +104,30 @@ def launch(models: list[str] | None = None, window: int = 32768, hf_token: str |
            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}
     if token:
         env["HF_TOKEN"] = token
-    _run("engine", [sys.executable, "-m", "battleworld.engine", *models], env)
-    _run("arena", [sys.executable, "-m", "battleworld.server", "--data", str(HERE / "data"), "--window", str(window)],
+    import torch
+    # one engine per GPU, so models on different chips really do think at the same time
+    share = [models[i::max(1, torch.cuda.device_count())] for i in range(max(1, torch.cuda.device_count()))]
+    engines = {f"engine{i}": 8801 + i for i, m in enumerate(share) if m}
+    for i, (name, port) in enumerate(engines.items()):
+        _run(name, [sys.executable, "-m", "battleworld.engine", *share[i], "--port", str(port)],
+             {**env, "CUDA_VISIBLE_DEVICES": str(i)} if len(engines) > 1 else env)
+    _run("arena", [sys.executable, "-m", "battleworld.server", "--data", str(HERE / "data"), "--window", str(window),
+                   "--engine", ",".join(f"http://127.0.0.1:{p}" for p in engines.values())],
          {**env, "BW_KEY": keys["ui"]})
     print("Replays will be kept in your Hugging Face account." if token else
           "No HF_TOKEN found, so replays stay on this machine only.")
-    shown = 0
-    while True:
-        if P["engine"].poll() is not None:
-            print(tail("engine", 25))
-            raise SystemExit("The engine stopped while loading. The lines above say why.")
-        lines = [x for x in tail("engine", 400).splitlines() if x.startswith(("loading", "  ready", "  no deep", "engine ready"))]
-        for x in lines[shown:]:
-            print(x)
-        shown = len(lines)
-        if lines and lines[-1].startswith("engine ready"):
-            break
+    seen, up = set(), set()
+    while up != set(engines):
+        for name in engines:
+            if P[name].poll() is not None:
+                print(tail(name, 25)[-2500:])
+                raise SystemExit("An engine stopped while loading. The lines above say why.")
+            for x in tail(name, 400).splitlines():
+                if x.startswith(("loading", "  ready", "  no deep")) and (name, x) not in seen:
+                    seen.add((name, x))
+                    print(x.strip())
+                if x.startswith("engine ready"):
+                    up.add(name)
         time.sleep(1)
     return doors(keys["ui"], public)
 

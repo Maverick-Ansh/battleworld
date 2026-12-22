@@ -52,8 +52,8 @@ class Reader:
             path = re.sub(r"^(base_model\.model\.)", "", key).split(".lora_A.")[0]
             path = path.replace("model.language_model.", "model.")
             mod = g.hf.get_submodule(path)
-            A = w[key].to(g.device, torch.bfloat16)
-            B = w[key.replace(".lora_A.", ".lora_B.")].to(g.device, torch.bfloat16)
+            A = w[key].to(g.device, g.dt)
+            B = w[key.replace(".lora_A.", ".lora_B.")].to(g.device, g.dt)
             self.mods.append((mod, self._patched(mod, A, B)))
         self.layers = [i for i in spec["layers"] if i in g.taps]
         if self.kind == "nla":

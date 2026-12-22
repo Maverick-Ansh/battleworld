@@ -183,7 +183,7 @@ class Engine:
 
     def info(self):
         return [{"id": n, "lens": m.g.lens.kind if m.g.lens else "logit lens", "layers": m.g.taps,
-                 "depth": m.g.L, "k": m.g.lens_k, "quant": m.g.quant or "bf16",
+                 "depth": m.g.L, "k": m.g.lens_k, "quant": m.g.quant or {torch.bfloat16: "bf16", torch.float16: "fp16"}[m.g.dt],
                  "reader": m.reader.label if m.reader else None, "read_layers": m.reader.layers if m.reader else [],
                  "busy": len(m.live) + len(m.waiting), "rate": round(m.rate, 1)} for n, m in self.models.items()]
 

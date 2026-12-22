@@ -73,7 +73,7 @@ class Actor:
         voc = self.run.voc
         moments, said = [], 0
         try:
-            async with self.run.arena.http.post(self.run.arena.engine + "/generate", json=body,
+            async with self.run.arena.http.post(self.run.arena.home(self.model) + "/generate", json=body,
                                                 timeout=aiohttp.ClientTimeout(total=None, sock_read=600)) as r:
                 if r.status != 200:
                     raise RuntimeError((await r.text())[:300])
@@ -250,7 +250,7 @@ class Run:
                 {"call": f"{self.id}/{it[1]}", "pos": it[2], "a": it[0].id, "c": it[1],
                  **({"layer": it[3]} if len(it) > 3 and it[3] else {})} for it in mine]}
             try:
-                async with self.arena.http.post(self.arena.engine + "/read", json=body,
+                async with self.arena.http.post(self.arena.home(model) + "/read", json=body,
                                                 timeout=aiohttp.ClientTimeout(total=600)) as r:
                     async for line in r.content:
                         ev = json.loads(line)
@@ -319,7 +319,8 @@ class Watch:
 
 class Arena:
     def __init__(self, data: Path, engine: str, engine_key: str, store, window=32768, url="http://127.0.0.1:8800"):
-        self.data, self.engine, self.store, self.window, self.url = data, engine, store, window, url
+        self.data, self.engines, self.store, self.window, self.url = data, engine.split(","), store, window, url
+        self.homes: dict[str, str] = {}
         self.engine_key = engine_key
         self.runs: dict[str, Run] = {}
         self.logs: dict[str, Log] = {}
@@ -334,14 +335,23 @@ class Arena:
     def model(self, name):
         return next((m for m in self.models if m["id"] == name), None)
 
+    def home(self, model: str) -> str:
+        """Which engine this model lives in. There is one engine per GPU."""
+        return self.homes.get(model, self.engines[0])
+
     async def refresh(self):
-        try:
-            async with self.http.get(self.engine + "/models", timeout=aiohttp.ClientTimeout(total=5)) as r:
-                got = await r.json()
-            self.models = got["models"]
-            return got
-        except Exception as e:
-            return {"models": self.models, "error": str(e) or type(e).__name__}
+        async def one(url):
+            async with self.http.get(url + "/models", timeout=aiohttp.ClientTimeout(total=5)) as r:
+                return await r.json()
+        got = await asyncio.gather(*(one(u) for u in self.engines), return_exceptions=True)
+        up = [(u, g) for u, g in zip(self.engines, got) if isinstance(g, dict)]
+        bad = [str(g) or type(g).__name__ for g in got if not isinstance(g, dict)]
+        if up:
+            self.models = [m for _, g in up for m in g["models"]]
+            self.homes = {m["id"]: u for u, g in up for m in g["models"]}
+        names = [g["gpu"] for _, g in up]
+        return {"gpu": (f"{len(names)}x " if len(names) > 1 else "") + names[0] if names else None,
+                "mem": [round(sum(g["mem"][i] for _, g in up), 1) for i in (0, 1)], "error": "; ".join(bad) or None}
 
     def create(self, body: dict) -> Run:
         mode = body.get("mode") if body.get("mode") in ("alone", "battle", "team") else "alone"
