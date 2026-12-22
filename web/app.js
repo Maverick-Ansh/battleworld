@@ -321,7 +321,7 @@ function thoughts(A, m) {
   for (const w of S.film.text([...m.near].reverse()).toLowerCase().split(/[^\p{L}']+/u)) if (w.length > 2) now.add(w);
   return onMind(S.film, m.rows, 0, info.layers, now);
 }
-const seen = w => w.replace(/\n/g, "\u21b5").replace(/\t/g, "\u21e5").replace(/^ /, "\u00b7") || "\u00b7";
+const seen = w => w.replace(/[\p{Co}\p{Cn}\p{Cc}\ufffd]/gu, c => c === "\n" || c === "\t" ? c : "\u25e6").replace(/\n/g, "\u21b5").replace(/\t/g, "\u21e5").replace(/^ /, "\u00b7") || "\u00b7";
 const pct = p => p >= 0.995 ? "100%" : p >= 0.1 ? `${Math.round(p * 100)}%` : `${(p * 100).toFixed(1)}%`;
 
 function mind() {
