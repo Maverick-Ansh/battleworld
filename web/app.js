@@ -318,7 +318,9 @@ function heads() {
     }
     A.st.replaceChildren(...el);
     if (many) {
-      const m = moment(A, A.now);
+      let at = A.now;
+      while (at?.side) at = A.ticks[at.n - 1];
+      const m = moment(A, at);
       A.ml.textContent = m ? thoughts(A, m).slice(0, 5).map(w => w.w).join("  ") : "";
     }
   }
@@ -347,7 +349,8 @@ function moment(A, tick, pick) {
     return { reading: true, C, pos: pick.pos, id: pick.id, bits: pick.bits, rows, near, n: C.start };
   }
   let t = tick;
-  while (t && !t.rec && t.k !== "read") t = A.ticks[t.n - 1];
+  const work = !t?.side;
+  while (t && ((!t.rec && t.k !== "read") || (work && t.side))) t = A.ticks[t.n - 1];
   if (!t) return null;
   if (t.k === "read") {
     const C = A.calls[t.ev.c], pos = t.ev.at + t.ev.bits.length - 1;
@@ -377,7 +380,9 @@ function mind() {
   if (!A) return;
   const src = S.hover || {};
   if (A.steps) return worldMind(A);
-  const m = src.tick || src.pick ? moment(A, src.tick, src.pick) : moment(A, f.last(A, f.cur), S.pick);
+  let at = f.last(A, f.cur);
+  if (S.live || S.playing || f.cur === f.ticks.length - 1) while (at?.side) at = A.ticks[at.n - 1]; // side talk only when you point at it
+  const m = src.tick || src.pick ? moment(A, src.tick, src.pick) : moment(A, at, S.pick);
   S.moment = m; S.momentA = A;
   const info = f.models[A.model] || { layers: [] };
   $("#mindtitle").textContent = (f.order.length > 1 ? `On ${A.name}'s mind` : "On its mind") + (m?.reading ? " while reading" : "");
@@ -427,7 +432,7 @@ function mind() {
   // in sentences
   const can = !!info.reader, D = (A.deep || []).filter(d => d.c === m.C.c);
   const near = D.filter(d => d.pos <= m.pos).sort((a, b) => b.pos - a.pos)[0];
-  $("#deepgo").hidden = !can;
+  $("#deepgo").hidden = !can; $("#mind").classList.toggle("noreader", !can);
   if (!can) $("#deep").textContent = `No one has trained a sentence reader for ${short(A.model)} that works.`;
   else if (near) {
     const away = m.pos - near.pos;

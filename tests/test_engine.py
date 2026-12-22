@@ -102,7 +102,7 @@ with torch.inference_mode():
     c = [shelf.cuts(g.encode(t), g.im_start, t, r, g.encode) for t, r in zip(mid, ("run-one", "run-two"))]
     first, second = (g.encode(t) for t in mid)
     print("cut before the run's own name:", c[0], "of", len(first))
-    assert c[0] == c[1] and first[: c[0][0] + 1] == second[: c[0][0] + 1] and len(first) - c[0][0] < 60
+    assert len(c[0]) == 1 and c[0] == c[1] and first[: c[0][0] + 1] == second[: c[0][0] + 1] and len(first) - c[0][0] < 60
 
     # 4. speed
     for B in (1, 3):

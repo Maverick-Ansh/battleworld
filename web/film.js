@@ -66,6 +66,7 @@ export class Film {
     if (A) { tick.n = A.ticks.length; A.ticks.push(tick); }
     const f = this["on_" + ev.k];
     if (f) f.call(this, ev, tick, A);
+    tick.side = !!(ev.c && A?.calls[ev.c]?.T.side);
     for (const e of tick.els) e.classList.add("x");
   }
 
@@ -106,8 +107,8 @@ export class Film {
 
   // ---- blocks
   open(A, tick, verb, cls = verb) {
-    const t = h("div", "t"), b = h("div", `b ${cls}${A.T?.side ? " side" : ""}`, h("div", "v", verb), t);
-    A.scroll.append(b);
+    const t = h("div", "t"), b = h("div", `b ${cls}`, h("div", "v", verb), t);
+    (A.T?.box || A.scroll).append(b);
     tick.els.push(b);
     const bl = { b, t, verb, cls, n: 0, tick };
     if (A.T) A.T.block = bl;
@@ -161,7 +162,13 @@ export class Film {
     T.ctx = ids; T.said = []; T.turns++;
     const C = A.calls[ev.c] = { c: ev.c, T, ids, from: ev.same, tick, bits: {}, lens: {}, reads: [], said: [], start: A.said.length - 1, n: ids.length, turn: Object.keys(A.calls).length + 1 };
     A.T = T;
-    if (T.side && T.turns === 1) this.line(A, tick, "harness", "asks the same model something else on the side");
+    if (T.side && T.turns === 1) {
+      const all = h("button", "", "show all of it"), box = h("div", "aside short");
+      all.onclick = () => { all.textContent = box.classList.toggle("short") ? "show all of it" : "show less"; };
+      this.line(A, tick, "harness", "asks the same model something else on the side, ", all);
+      A.scroll.append(box); tick.els.push(box);
+      T.box = box;
+    }
     A.wire.push({ tick, who: "to model", text: `turn ${C.turn}: ${ev.msgs} messages, ${num(ev.n)} tokens (${num(ev.kept)} already in memory)` +
       (ev.tools?.length ? `, tools: ${ev.tools.join(", ")}` : ", no tools") + Object.entries(ev.params || {}).map(([k, v]) => `, ${k} ${v}`).join("") });
     if (T.turns > 1 && lost > 12) {
@@ -291,7 +298,7 @@ export class Film {
     const w = this.word(ev.id);
     if (w === "</tool_response>" || w[0] === "<" && w[1] === "|") return;
     const T = A.T = A.calls[ev.c].T;
-    if (T.block?.verb !== "expects") return;
+    if (T.block?.verb !== "expects" || (!T.block.n && !w.trim())) return;
     const s = this.token(T.block, ev.id, tick, { dream: true, id: ev.id, p: ev.p }, 0);
     s.className = ""; delete s.dataset.k;
   }
@@ -366,7 +373,7 @@ export class Film {
       const at = t && (t.rec?.el || null);
       if (old !== at) { old?.classList.remove("cur"); at?.classList.add("cur"); A.mark = at; }
       let q = t;
-      while (q && !q.els.length) q = A.ticks[q.n - 1];
+      while (q && (!q.els.length || q.side)) q = A.ticks[q.n - 1]; // the story follows the work, not the side talk
       const s = A.sents.findLast(s => s.i <= i);
       A.tail = s && (!q || s.i > q.i) ? s.b : q?.els.at(-1) || null;
     }
@@ -399,7 +406,7 @@ export class Film {
     const v = vt && vt.i > since && vt.k === "check" ? vt.ev : null;
     if (v) return [h("b", "", v.ok ? "passed" : "failed")];
     let q = t;
-    while (q && ["file", "deep", "voc", "h", "note", "answer"].includes(q.k)) q = A.ticks[q.n - 1];
+    while (q && (q.side || ["file", "deep", "voc", "h", "note", "answer"].includes(q.k))) q = A.ticks[q.n - 1];
     if (!q) return "starting";
     if (q.i < since && turn.to?.includes(A.id) !== false) return turn.said ? "about to start" : turn.status;
     if (q?.k !== "done" && turn?.status === "stopped") return "stopped";

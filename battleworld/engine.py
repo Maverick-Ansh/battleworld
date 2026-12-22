@@ -92,14 +92,14 @@ class Shelf:
         self.books: list[dict] = []
 
     def cuts(self, ids, im_start, text="", run="", encode=None) -> list[int]:
-        """An opening ends where a message ends, or on the line before this run's own name."""
-        at = [i for i, t in enumerate(ids) if t == im_start and i >= self.LEAST][:2]
+        """An opening ends where its first long message ends, or on the line before this run's own name."""
+        at = [i for i, t in enumerate(ids) if t == im_start and i >= self.LEAST][:1]
         if run and (i := text.find(run)) > 0:
             head = encode(text[: text.rfind("\n", 0, i) + 1])
             n = next((k for k, (a, b) in enumerate(zip(head, ids)) if a != b), min(len(head), len(ids))) - 1
-            if n >= self.LEAST and not any(c <= n for c in at):
-                at.append(n)
-        return sorted(at)
+            if n >= self.LEAST and (not at or n < at[0]):
+                at = [n]
+        return at
 
     def put(self, cache: Cache, ids, n: int, seen: list[dict], carry):
         key = ids[: n + 1]  # one more, because its surprise is already known
