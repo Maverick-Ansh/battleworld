@@ -163,7 +163,7 @@ h3 button { font-size: 12px; margin-left: auto; text-decoration: underline; text
 #sheet .lead { font-size: 13px; color: var(--i55); margin-bottom: 18px; max-width: 72ch; }
 #sheet .seg { display: grid; grid-template-columns: var(--gut) minmax(0, 1fr); margin-bottom: 14px; }
 #sheet .seg.old pre { color: var(--i55); }
-#sheet .wire { display: grid; grid-template-columns: 64px 74px minmax(0, 1fr); gap: 2px 12px; font-size: 13px; line-height: 1.6; }
+#sheet .wire { display: grid; grid-template-columns: 56px 88px minmax(0, 1fr); gap: 2px 12px; font-size: 13px; line-height: 1.6; }
 #sheet .wire > * { min-width: 0; }
 #sheet .wire .c0 { color: var(--i55); }
 #sheet .wire .c2 { font-family: Mono, monospace; overflow-wrap: anywhere; max-height: 4.8em; overflow: hidden; cursor: pointer; }

@@ -10,7 +10,8 @@ export const h = (tag, cls, ...kids) => {
   return e;
 };
 export const num = n => n.toLocaleString("en-US");
-export const secs = s => s < 60 ? `${Math.round(s * 10) / 10} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+export const secs = s => s < 59.95 ? `${Math.round(s * 10) / 10} s` : `${Math.floor(Math.round(s) / 60)} min ${Math.round(s) % 60} s`;
+export const clock = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`.replace(":60.0", ":59.9");
 export const short = m => (m || "").split("/").pop();
 
 const ROLE = { bare: "Bare", deepseek: "DeepSeek Harness", sakana: "Sakana Code" };

@@ -1,4 +1,4 @@
-import { Film, h, num, secs, short, norm, onMind } from "./film.js";
+import { Film, h, num, secs, clock, short, norm, onMind } from "./film.js";
 
 const $ = s => document.querySelector(s);
 const root = document.documentElement;
@@ -443,7 +443,7 @@ function tipAt(x) {
   if (u?.rec) txt = `${({ thinks: "thinks", says: "says" })[u.rec.mode] || "acts"}: ` + f.text(u.rec.C.said.slice(Math.max(0, u.rec.q - 14), u.rec.q + 6).map(r => r.id)).replace(/\s+/g, " ").trim();
   else if (A.steps) txt = S.film.status({ ...A, now: f.last(A, i) });
   else if (u) txt = u.ev.start ? "runs: " + u.ev.cmd.slice(0, 100) : u.ev.code ? "it failed" : "the result is back";
-  tip.textContent = `${secs(t.t / 1000)}  ${f.order.length > 1 ? A.name + " " : ""}${txt}`;
+  tip.textContent = `${clock(t.t / 1000)}  ${f.order.length > 1 ? A.name + " " : ""}${txt}`;
   tip.hidden = false;
   tip.style.left = `${Math.max(120, Math.min(W - 120, x))}px`;
 }
@@ -495,7 +495,7 @@ function sheet() {
     while (S.wireN < A.wire.length) {
       const e = A.wire[S.wireN++], c = h("div", "c2", e.text);
       c.onclick = () => c.classList.toggle("open");
-      const row = h("div", "row", h("div", "c0", secs(e.tick.t / 1000)), h("div", "c0", e.who), c);
+      const row = h("div", "row", h("div", "c0", clock(e.tick.t / 1000)), h("div", "c0", e.who), c);
       row.i = e.tick.i; w.append(row);
     }
     for (const r of w.children) r.classList.toggle("x", r.i > f.cur);
