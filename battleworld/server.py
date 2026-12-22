@@ -268,7 +268,7 @@ def main():
         os.chmod(data, 0o700)  # hidden checks live here
     store = Store(data, os.environ.pop("HF_TOKEN", None))
     arena = Arena(data, a.engine, os.environ.get("BW_ENGINE_KEY", ""), store, a.window, f"http://127.0.0.1:{a.port}")
-    web.run_app(make_app(arena, os.environ.get("BW_KEY", "")), host=a.host, port=a.port, print=None)
+    web.run_app(make_app(arena, os.environ.get("BW_KEY", "")), host=a.host, port=a.port, print=None, shutdown_timeout=1)
 
 
 if __name__ == "__main__":

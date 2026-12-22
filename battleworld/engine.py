@@ -515,6 +515,8 @@ def make_app(engine: Engine, key: str):
                 await resp.write(b"".join(json.dumps(e, separators=(",", ":")).encode() + b"\n" for e in buf if e))
                 if buf[-1] is None:
                     break
+        except ConnectionResetError:
+            pass  # they hung up, which is their right
         finally:
             if job:
                 job.cancel.set()
@@ -602,7 +604,7 @@ def main():
               f"{torch.cuda.memory_allocated() / 1e9:.1f} GB used", flush=True)
     e.start()
     print(f"engine ready on {a.port}", flush=True)
-    web.run_app(make_app(e, os.environ.get("BW_ENGINE_KEY", "")), host="127.0.0.1", port=a.port, print=None)
+    web.run_app(make_app(e, os.environ.get("BW_ENGINE_KEY", "")), host="127.0.0.1", port=a.port, print=None, shutdown_timeout=1)
 
 
 if __name__ == "__main__":
