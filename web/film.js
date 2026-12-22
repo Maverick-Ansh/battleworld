@@ -295,7 +295,7 @@ export class Film {
     A.files.push({ tick, ...ev });
     const go = h("button", "", ev.path);
     go.onclick = () => this.onfile?.(A, ev.path, tick);
-    const what = ev.op === "gone" ? " removed" : ev.op === "new" ? ` new, ${ev.add ?? "?"} lines` : ` +${ev.add ?? "?"} -${ev.del ?? "?"}`;
+    const what = ev.op === "gone" ? " removed" : ev.op === "new" ? ` new, ${ev.add ?? "?"} line${ev.add === 1 ? "" : "s"}` : ` +${ev.add ?? "?"} -${ev.del ?? "?"}`;
     this.line(A, tick, "changes", go, what);
   }
 

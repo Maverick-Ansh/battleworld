@@ -383,7 +383,7 @@ function mind() {
   else if (near) {
     const away = m.pos - near.pos;
     $("#deep").replaceChildren(near.text, h("small", "", `Layer ${near.layer}, ${away ? `read ${num(away)} tokens earlier` : "read at this word"}. Another model's description of the vector, so take it as a hint, not a quote.`));
-  } else $("#deep").textContent = "Not read yet.";
+  } else $("#deep").textContent = S.reading === m.C.c ? "Being read, one word at a time in between the model's own. That takes a minute or two." : "Not read yet.";
 
   // how full is its head
   const said = m.rec ? m.pos - m.C.n + 1 : 0, all = m.C.n + said, win = f.meta.window || 32768;
@@ -546,9 +546,9 @@ function wire() {
   $("#deepgo").onclick = attempt(async () => {
     const m = S.moment, A = S.momentA, b = $("#deepgo");
     if (!m) return;
-    b.disabled = true; b.textContent = "Reading";
+    b.disabled = true; b.textContent = "Reading"; S.reading = m.C.c; S.dirty = true;
     try { await api(`runs/${S.id}/read`, { a: A.id, c: m.C.c, pos: m.pos }); S.wake?.(); }
-    finally { b.disabled = false; b.textContent = "Read this moment"; }
+    finally { b.disabled = false; b.textContent = "Read this moment"; S.reading = null; S.dirty = true; }
   });
 
   // point at a word to see the mind behind it, click to stay there
