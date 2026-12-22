@@ -21,7 +21,7 @@ def lin(mod):
         import bitsandbytes.functional as B
         w = mod.weight
         q = w.quant_state
-        return lambda x: F.linear(x, B.dequantize_4bit(w.data, q).to(x.dtype).t())
+        return lambda x: F.linear(x, B.dequantize_4bit(w.data, q).to(x.dtype))
     return mod
 
 
