@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import time
@@ -48,12 +49,32 @@ def _get(url, key=None, t=3):
 
 
 def _run(name, args, env):
-    old = P.pop(name, None)
-    if old and old.poll() is None:
-        old.terminate()
-        old.wait(20)
+    P.pop(name, None)
+    _stop(name)
     log = open(HERE / f"{name}.log", "w")
     P[name] = subprocess.Popen(args, cwd=HERE, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    (HERE / "data" / f".{name}.pid").write_text(str(P[name].pid))
+
+
+def _stop(name):
+    """End the one we started before, even if the notebook has forgotten it."""
+    f = HERE / "data" / f".{name}.pid"
+    try:
+        pid = int(f.read_text())
+        cmd = Path(f"/proc/{pid}/cmdline").read_text()
+    except (OSError, ValueError):
+        return
+    if {"engine": "battleworld.engine", "arena": "battleworld.server", "tunnel": "cloudflared"}[name] in cmd:
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(100):
+            try:
+                os.waitpid(pid, os.WNOHANG)  # ours: let it go
+            except ChildProcessError:
+                pass
+            if not Path(f"/proc/{pid}").exists():
+                return
+            time.sleep(0.2)
+        os.kill(pid, signal.SIGKILL)
 
 
 def tail(name, n=12):
@@ -139,5 +160,6 @@ def tunnel(tries: int = 4) -> str | None:
             if m and _named(m.group(1)):
                 return m.group(0)
             time.sleep(2)
-        P.pop("tunnel").terminate()
+        P.pop("tunnel", None)
+        _stop("tunnel")
     return None
