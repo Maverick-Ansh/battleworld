@@ -11,7 +11,7 @@ const MARK = new Set(["ctx", "run", "ask", "answer", "check", "dream0", "done"])
 async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (r.ok) return r;
-  let msg = `The box answered ${r.status}.`;
+  let msg = `The machine answered ${r.status}.`;
   try { msg = (await r.json()).error || msg; } catch { /* not JSON */ }
   throw new Error(msg);
 }
