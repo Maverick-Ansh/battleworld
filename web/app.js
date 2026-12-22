@@ -50,31 +50,44 @@ function outcome(r) {
   if (r.status === "failed") return "gave up";
   return r.status === "stopped" ? "stopped" : r.seconds ? secs(r.seconds) : "";
 }
-function drawRuns(force) {
-  const box = $("#runs"), key = JSON.stringify([S.state.runs, S.id]);
-  if (key === S.runsKey || (!force && box.querySelector("[data-sure]"))) return; // do not move things under the hand
-  S.runsKey = key;
-  box.replaceChildren();
+const rows = new Map(); // one row per run, kept and updated in place, so a click is never lost to a redraw
+function rowOf(r) {
+  let a = rows.get(r.id);
+  if (!a) {
+    const rm = h("button", "rm", "Delete");
+    rm.onclick = attempt(async e => {
+      e.preventDefault(); e.stopPropagation();
+      if (!rm.dataset.sure) { rm.dataset.sure = 1; rm.textContent = "Really?"; setTimeout(() => { rm.textContent = "Delete"; delete rm.dataset.sure; }, 3000); return; }
+      await api(`runs/${r.id}/delete`, {});
+      if (S.id === r.id) location.hash = "";
+      S.state.runs = S.state.runs.filter(q => q.id !== r.id); drawRuns();
+      refresh().catch(() => {});
+    });
+    a = h("a", "", h("span", "", r.title), h("small"), rm);
+    a.href = "#" + r.id; a.title = r.title;
+    rows.set(r.id, a);
+  }
+  const names = [...new Set(r.actors.map(a => short(a.model).replace(/^Qwen/, "") + ({ deepseek: " on DeepSeek", sakana: " on Sakana" }[a.harness] || "")))].join(r.mode === "battle" ? " vs " : ", ");
+  const line = [names, outcome(r)].filter(Boolean).join(", ");
+  if (a.children[1].textContent !== line) a.children[1].textContent = line;
+  a.classList.toggle("on", r.id === S.id);
+  return a;
+}
+function drawRuns() {
+  const want = [];
   let last;
   for (const r of S.state.runs) {
     const d = day(r.created);
-    if (d !== last) { box.append(h("h3", "", dayName(d))); last = d; }
-    const names = [...new Set(r.actors.map(a => short(a.model).replace(/^Qwen/, "") + ({ deepseek: " on DeepSeek", sakana: " on Sakana" }[a.harness] || "")))].join(r.mode === "battle" ? " vs " : ", ");
-    const rm = h("button", "rm", "Delete");
-    rm.onclick = attempt(async e => {
-      e.preventDefault();
-      if (!rm.dataset.sure) { rm.dataset.sure = 1; rm.textContent = "Really?"; setTimeout(() => { rm.textContent = "Delete"; delete rm.dataset.sure; }, 3000); return; }
-      await api(`runs/${r.id}/delete`, {});
-      delete rm.dataset.sure;
-      if (S.id === r.id) location.hash = "";
-      S.state.runs = S.state.runs.filter(q => q.id !== r.id); drawRuns(true);
-      refresh().catch(() => {});
-    });
-    const a = h("a", r.id === S.id ? "on" : "", h("span", "", r.title), h("small", "", [names, outcome(r)].filter(Boolean).join(", ")), rm);
-    a.href = "#" + r.id; a.title = r.title;
-    box.append(a);
+    if (d !== last) { want.push(dayName(d)); last = d; }
+    want.push(rowOf(r));
   }
-  if (!S.state.runs.length) box.append(h("h3", "", "Everything you run is kept here."));
+  if (!S.state.runs.length) want.push("Everything you run is kept here.");
+  const key = want.map(w => typeof w === "string" ? w : w.hash).join();
+  if (key === S.runsKey) return;
+  S.runsKey = key;
+  const box = $("#runs"), top = box.scrollTop;
+  box.replaceChildren(...want.map(w => typeof w === "string" ? h("h3", "", w) : w));
+  box.scrollTop = top;
 }
 function drawFoot() {
   const s = S.state, p = $("#where");
