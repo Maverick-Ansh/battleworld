@@ -8,8 +8,11 @@ const MODES = { alone: "one agent, nothing hidden", battle: "the same task, in s
 const MARK = new Set(["ctx", "run", "ask", "answer", "check", "dream0", "done"]);
 
 // ---------------------------------------------------------------- talking to the box
+const KEY = new URLSearchParams(location.search).get("k"); // sent along too, for browsers that refuse the cookie
 async function api(path, body) {
-  const r = await fetch("/api/" + path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const headers = KEY ? { "x-key": KEY } : {};
+  const r = await fetch("/api/" + path, body === undefined ? { headers } : { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) })
+    .catch(() => { throw new Error("The machine cannot be reached. Is the notebook still open?"); });
   if (r.ok) return r;
   let msg = `The machine answered ${r.status}.`;
   try { msg = (await r.json()).error || msg; } catch { /* not JSON */ }
@@ -26,8 +29,9 @@ const attempt = fn => async (...a) => { try { return await fn(...a); } catch (e)
 async function refresh() {
   S.state = await (await api("state")).json();
   drawRuns(); drawFoot();
-  if (!$("#roster").children.length) drawRoster();
-  drawReady();
+  if (!roster.length) drawRoster(); // until the models are there
+  if ($("#ready > div").childElementCount !== (S.state.tasks || []).length + 1) drawReady();
+  if (S.film) bar();
 }
 
 // ---------------------------------------------------------------- the sidebar
@@ -45,8 +49,11 @@ function outcome(r) {
   }
   return r.status === "stopped" ? "stopped" : r.seconds ? secs(r.seconds) : "";
 }
-function drawRuns() {
-  const box = $("#runs"); box.replaceChildren();
+function drawRuns(force) {
+  const box = $("#runs"), key = JSON.stringify([S.state.runs, S.id]);
+  if (key === S.runsKey || (!force && box.querySelector("[data-sure]"))) return; // do not move things under the hand
+  S.runsKey = key;
+  box.replaceChildren();
   let last;
   for (const r of S.state.runs) {
     const d = day(r.created);
@@ -57,8 +64,10 @@ function drawRuns() {
       e.preventDefault();
       if (!rm.dataset.sure) { rm.dataset.sure = 1; rm.textContent = "Really?"; setTimeout(() => { rm.textContent = "Delete"; delete rm.dataset.sure; }, 3000); return; }
       await api(`runs/${r.id}/delete`, {});
+      delete rm.dataset.sure;
       if (S.id === r.id) location.hash = "";
-      await refresh();
+      S.state.runs = S.state.runs.filter(q => q.id !== r.id); drawRuns(true);
+      refresh().catch(() => {});
     });
     const a = h("a", r.id === S.id ? "on" : "", h("span", "", r.title), h("small", "", [names, outcome(r)].filter(Boolean).join(", ")), rm);
     a.href = "#" + r.id; a.title = r.title;
@@ -93,10 +102,11 @@ function drawRoster() {
   box.replaceChildren(...shown.map((r, n) => {
     const out = h("button", "", "Remove"); out.type = "button";
     out.onclick = () => { roster.splice(n, 1); drawRoster(); };
+    const speed = M.find(m => m.id === r.model)?.speed;
     const row = h("div", "row",
-      pick(r.model, M.map(m => [m.id, short(m.id)]), v => { r.model = v; }, "Model"), h("span", "role", "on"),
+      pick(r.model, M.map(m => [m.id, short(m.id)]), v => { r.model = v; drawRoster(); }, "Model"), h("span", "role", "on"),
       pick(r.harness, S.state.harnesses.map(x => [x.id, x.name + (x.ready ? "" : " (not installed)"), !x.ready]), v => { r.harness = v; }, "Harness"),
-      mode === "team" ? h("span", "role", n ? "helps" : "leads") : null, mode !== "alone" && shown.length > 2 ? out : null);
+      mode === "team" ? h("span", "role", n ? "helps" : "leads") : null, speed ? h("span", "role pace", `${speed < 10 ? speed.toFixed(0) : Math.round(speed)} tokens a second`) : null, mode !== "alone" && shown.length > 2 ? out : null);
     return row;
   }));
   if (mode !== "alone" && roster.length < 6) {
@@ -118,13 +128,18 @@ function drawReady() {
     return b;
   })());
 }
+let beginning = false;
 const begin = attempt(async extra => {
-  $("#err").textContent = "";
-  const actors = mode === "alone" ? roster.slice(0, 1) : roster;
-  const r = await (await api("runs", { mode, actors, thinking: $("#thinking").checked, dream: $("#dream").checked, ...extra })).json();
-  $("#task").value = "";
-  location.hash = r.id;
-  refresh();
+  if (beginning) return; // one click, one run
+  const b = $("#go .main");
+  beginning = b.disabled = true; b.textContent = "Beginning"; $("#err").textContent = "";
+  try {
+    const actors = mode === "alone" ? roster.slice(0, 1) : roster;
+    const r = await (await api("runs", { mode, actors, thinking: $("#thinking").checked, dream: $("#dream").checked, ...extra })).json();
+    if (extra.task) $("#task").value = "";
+    location.hash = r.id;
+    refresh().catch(() => {});
+  } finally { beginning = b.disabled = false; b.textContent = "Begin"; }
 });
 
 // ---------------------------------------------------------------- opening a run
@@ -262,6 +277,9 @@ function bar() {
   $("#play").textContent = S.playing ? "Pause" : "Play";
   $("#live").hidden = !S.open; $("#live").classList.toggle("on", S.live);
   $("#stop").hidden = !S.open;
+  if (!S.open) { $("#stop").disabled = false; $("#stop").textContent = "Stop"; }
+  const f = S.film, to = f?.meta?.mode;
+  $("#saytext").placeholder = to === "battle" ? "Say something more to all of them" : to === "team" ? `Say something more to ${f.order[0].name}` : "Say something more";
   $("#say").hidden = S.open || !S.state?.runs.find(r => r.id === S.id)?.alive;
   S.dirty = true;
 }
@@ -547,7 +565,12 @@ function wire() {
   $("#views").onclick = e => { if (e.target.dataset.v) setView(e.target.dataset.v); };
   $("#play").onclick = play;
   $("#live").onclick = () => { S.playing = false; for (const A of S.film.order) A.follow = true; go(S.film.ticks.length - 1, { live: true, jump: true }); };
-  $("#stop").onclick = attempt(() => api(`runs/${S.id}/stop`, {}));
+  $("#stop").onclick = attempt(async () => {
+    const b = $("#stop"); b.disabled = true; b.textContent = "Stopping";
+    try { await api(`runs/${S.id}/stop`, {}); } catch (e) { b.disabled = false; b.textContent = "Stop"; throw e; }
+  });
+  // a button that was clicked should not swallow the space bar afterwards
+  document.addEventListener("click", e => { if (e.detail) e.target.closest?.("#film button, #time button")?.blur(); });
   $("#speed").onclick = () => { S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]; $("#speed").textContent = S.speed + "x"; };
   $("#ctxline").onclick = () => setView("context");
   $("#say").onsubmit = attempt(async e => {
@@ -605,5 +628,5 @@ function wire() {
 wire(); colours();
 requestAnimationFrame(frame);
 refresh().catch(e => { $("#where").textContent = e.message; toast(e.message); }).finally(() => { open(); if (S.state) bar(); });
-setInterval(() => { if (!document.hidden && !S.film) refresh().catch(() => {}); }, 5000);
+setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
 window.BW = S; // for the curious

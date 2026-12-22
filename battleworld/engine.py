@@ -31,10 +31,10 @@ import torch
 
 from .glass import Cache, Glass, find_lens, load_gloss
 from .reader import load_reader
+from .wire import fenced
 
 CHUNK = 768          # prompt tokens per GPU turn
 LENS_READ = 700      # how many of the newest prompt tokens get a lens reading
-FENCED = re.compile(r"```(?:bash|sh|shell)[ \t]*\n.*\n\s*```", re.S)
 SPARE = 1.6e9        # bytes a forward pass and the lens may need for themselves
 PACK = 24_000        # tokens, padding included, that may share one batch
 KEEP_CALLS = 400     # how many turns keep their vectors for later deep reads
@@ -119,7 +119,7 @@ class Model:
         self.vectors: collections.OrderedDict[str, dict] = collections.OrderedDict()
         self.reads: collections.deque = collections.deque()
         self.reading = None
-        self.rate = 0.0
+        self.rate = self.speed = 0.0
 
     def thread(self, seq: str, ids: list[int]) -> tuple[str, int]:
         """Harnesses hold side conversations (a title, a summary) under the same
@@ -166,6 +166,21 @@ class Engine:
         self.beat = time.time()
         self.gloss = load_gloss(Path(__file__).resolve().parent.parent / "web/assets/qwen_gloss.json.gz")
 
+    @torch.inference_mode()
+    def _warm(self, m: Model):
+        """The first long read compiles GPU kernels. Do it now, not in front of an audience."""
+        g, c = m.g, Cache(1, 1100)
+        for n in (1, 40, CHUNK):
+            g.run(torch.full((1, n), 11, device=g.device), c)
+        for n in range(14):  # and how fast does it talk here, alone?
+            if n == 6:
+                torch.cuda.synchronize()
+                t = time.time()
+            x, taps = g.lean.step(torch.tensor([11], device=g.device), c)
+            g.logits(x[:, -1])
+            g.read(taps[:, :, -1])[0].tolist()
+        m.speed = 8 / (time.time() - t)
+
     def load(self, name, quant=None, deep=True):
         path, kind = find_lens(name)
         taps = {24: list(range(8, 23, 2))}.get(_layers(name))
@@ -176,17 +191,15 @@ class Engine:
                 reader = load_reader(g)
             except Exception as e:
                 print(f"  no deep reader for {name}: {e}", flush=True)
-        self.models[name] = Model(g, reader)
-        c = Cache(1, 1100)  # the first long read compiles GPU kernels; do it now, not in front of an audience
-        for n in (1, 40, CHUNK):
-            g.run(torch.full((1, n), 11, device=g.device), c)
+        m = self.models[name] = Model(g, reader)
+        self._warm(m)
         return g
 
     def info(self):
         return [{"id": n, "lens": m.g.lens.kind if m.g.lens else "logit lens", "layers": m.g.taps,
                  "depth": m.g.L, "k": m.g.lens_k, "quant": m.g.quant or {torch.bfloat16: "bf16", torch.float16: "fp16"}[m.g.dt],
                  "reader": m.reader.label if m.reader else None, "read_layers": m.reader.layers if m.reader else [],
-                 "busy": len(m.live) + len(m.waiting), "rate": round(m.rate, 1)} for n, m in self.models.items()]
+                 "busy": len(m.live) + len(m.waiting), "rate": round(m.rate, 1), "speed": round(m.speed, 1)} for n, m in self.models.items()]
 
     def start(self):
         self.thread = threading.Thread(target=self._loop, daemon=True, name="gpu")
@@ -214,12 +227,19 @@ class Engine:
             busy = talking = False
             for m in self.models.values():
                 try:
+                    spent = 0.0
                     if m.waiting:
                         busy = talking = True
+                        t = time.time()
                         self._prefill(m)
+                        spent = time.time() - t
                     if m.live:
                         busy = talking = True
                         self._step(m)
+                        # someone reading a long prompt gets half the time, not all of it
+                        t = time.time()
+                        while spent and m.live and time.time() - t < spent:
+                            self._step(m)
                 except Exception as e:
                     traceback.print_exc()
                     self._fail(m, e)
@@ -427,7 +447,7 @@ class Engine:
         if "```" not in m.g.tok.decode([tid]) or m.g.think_end not in j.out and j.b.get("thinking", True):
             return False
         text = m.g.tok.decode(j.out)
-        return FENCED.search(text.rpartition("</think>")[2]) is not None
+        return fenced(text.rpartition("</think>")[2])[1]
 
     def _finish(self, m: Model, j: Job, why: str):
         """The turn is over. Save the moment; maybe let the model imagine what comes next."""

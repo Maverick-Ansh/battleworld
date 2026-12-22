@@ -160,6 +160,11 @@ def share() -> str | None:
     try:
         from gradio import networking, tunneling
         for t in list(getattr(tunneling, "CURRENT_TUNNELS", [])):  # the one from last time
+            try:
+                if t.proc.poll() is None and urllib.request.urlopen(t.url, timeout=15).status == 200:
+                    return t.url  # still good, so your link stays the same
+            except Exception:
+                pass
             t.kill()
         url = networking.setup_tunnel("127.0.0.1", 8800, secrets.token_urlsafe(32), None, None)
         return url if urllib.request.urlopen(url, timeout=15).status == 200 else None

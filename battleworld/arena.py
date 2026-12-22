@@ -205,6 +205,10 @@ class Run:
             self.meta["status"] = "done"
         except asyncio.CancelledError:
             self.meta["status"] = "stopped"
+        except Exception as e:  # ours, not the model's. The run must still end, or the page waits forever
+            traceback.print_exc()
+            self.meta["status"] = "stopped"
+            self.log.add("note", a=who[0].id, text=f"BattleWorld itself failed here: {type(e).__name__}: {e}", bad=True)
         # a harness may leave without waiting for a side request, such as a title nobody will read
         if self.tasks and self.meta["status"] == "done":
             await asyncio.wait(self.tasks, timeout=5)
@@ -214,6 +218,9 @@ class Run:
         await asyncio.gather(*left, return_exceptions=True)
         self.meta["seconds"] = round(json.loads(self.log.lines[-1])["t"] / 1000)
         self.meta["tokens"] = sum(x.tokens for x in a)
+        for x in {id(x.box): x for x in a}.values():
+            if n := x.box.sweep():
+                x.log("note", text=f"The harness stopped {n} program{'s' * (n != 1)} it had left running.")
         self.log.add("end", status=self.meta["status"], score=self.meta.get("score"))
         self.log.close()
         copy.cancel()
@@ -357,7 +364,8 @@ class Arena:
         up = [(u, g) for u, g in zip(self.engines, got) if isinstance(g, dict)]
         bad = [str(g) or type(g).__name__ for g in got if not isinstance(g, dict)]
         if up:
-            self.models = [m for _, g in up for m in g["models"]]
+            # the quickest first, because the first one is what the page suggests
+            self.models = sorted((m for _, g in up for m in g["models"]), key=lambda m: -m.get("speed", 0))
             self.homes = {m["id"]: u for u, g in up for m in g["models"]}
         names = [g["gpu"] for _, g in up]
         return {"gpu": (f"{len(names)}x " if len(names) > 1 else "") + names[0] if names else None,

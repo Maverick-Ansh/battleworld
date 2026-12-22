@@ -69,6 +69,8 @@ h3 button { font-size: 12px; margin-left: auto; text-decoration: underline; text
 #roster .row button { margin-left: auto; font-size: 13px; }
 #roster .add { padding: 9px 0; font-size: 13px; }
 #roster .role { color: var(--i55); font-size: 13px; }
+#roster .pace { margin-left: auto; }
+#roster .pace + button { margin-left: 0; }
 #opts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 18px 0 26px; font-size: 13px; color: var(--i75); }
 #opts label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 #opts input[type=checkbox] { appearance: none; width: 11px; height: 11px; border: 1px solid var(--i55); }

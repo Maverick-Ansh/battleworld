@@ -30,9 +30,11 @@ KINDS = {
 OPEN = "<|im_end|>\n<|im_start|>user\n<tool_response>\n"
 CLOSE = "</tool_response>"
 
-BARE = """You are {name}. You work in a Linux shell, in the folder {cwd}.
+BARE = """You are {name}. You can talk, and you have a Linux shell in the folder {cwd}.
 
-To act, write one bash block:
+If a message only needs an answer, such as a question or a greeting, answer it in plain words straight away. Nothing has to be run.
+
+If it needs something done, write one bash block:
 
 ```bash
 the command
@@ -95,6 +97,7 @@ class Bare(Base):
         if not self.messages:
             self.messages.append({"role": "system", "content": BARE.format(name=a.name, cwd=a.box.dir) + team_note(a)})
         self.messages.append({"role": "user", "content": text})
+        nudged = False
         for _ in range(self.MAX_TURNS):
             got = await a.turn(self.messages, halt="fence",
                                params={"temperature": 0.6, "top_p": 0.95, "top_k": 20, "max_tokens": 3000},
@@ -106,6 +109,11 @@ class Bare(Base):
                 if got["why"] == "length":
                     a.log("note", text="It ran out of room in this turn, so the harness told it to be brief.")
                     self.messages.append({"role": "user", "content": "You ran out of room. Be brief and give one bash block, or your final answer."})
+                    continue
+                if not p["text"].strip() and not nudged:
+                    nudged = True
+                    a.log("note", text="It thought but said nothing, so the harness asked for its answer.")
+                    self.messages.append({"role": "user", "content": "You thought about it but said nothing. Give your answer in plain words, or one bash block."})
                     continue
                 return p["text"]
             slow = 1800 if a.role == "lead" and "ask " in cmd else 120

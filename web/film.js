@@ -20,6 +20,16 @@ const SAID = [0.12, 0.6, 1.5, 3];
 const READ = [0.4, 2, 5, 9];
 const level = (bits, cut) => { let i = 0; while (i < 4 && bits >= cut[i]) i++; return i; };
 
+/** Is this unfinished command in the middle of a heredoc? The harness asks the same question. */
+function inFile(code) {
+  let until = null;
+  for (const line of code.split("\n")) {
+    if (until !== null) { if (line.trim() === until) until = null; }
+    else until = line.match(/<<-?\s*(['"]?)([A-Za-z_]\w*)\1/)?.[2] ?? null;
+  }
+  return until !== null;
+}
+
 const td = new TextDecoder();
 const unhex = s => Uint8Array.from(s.match(/../g) || [], b => parseInt(b, 16));
 
@@ -63,7 +73,7 @@ export class Film {
     this.meta = ev;
     for (const m of ev.models || []) this.models[m.id] = m;
     for (const c of ev.actors) {
-      const A = { ...c, ticks: [], calls: {}, talks: [], T: null, said: [], reads: [], files: [], wire: [], saidAt: new Map() };
+      const A = { ...c, ticks: [], calls: {}, talks: [], T: null, said: [], reads: [], files: [], wire: [], sents: [], saidAt: new Map() };
       if (c.harness === "world") A.steps = [];
       const st = h("span", "st"), ml = h("div", "ml"), scroll = h("div", "scroll");
       const head = h("header", "", h("b", "nm", c.name), h("span", "", A.steps ? c.model : `${short(c.model)} on ${ROLE[c.harness] || c.harness}`), st, ml);
@@ -77,6 +87,20 @@ export class Film {
       }, { passive: true });
       if (A.steps) scroll.before(A.frame = h("div", "world")); // pinned above its notes
       this.actors[c.id] = A; this.order.push(A); this.cols.append(A.col);
+    }
+    if (ev.mode !== "world") this.sent(ev.mode === "team" ? [this.order[0]] : this.order, this.ticks.at(-1), ev.task);
+  }
+  /** Your words are on the page the moment you send them. When the model reads them,
+   *  the same words in its own ink take their place. */
+  sent(who, tick, text) {
+    for (const A of who) {
+      if (A.T) A.T.block = null;
+      const T = A.T; A.T = null;
+      const bl = this.open(A, tick, "you");
+      A.T = T;
+      bl.t.append(text.trim());
+      A.pending = bl.b;
+      A.sents.push({ i: tick.i, b: bl.b });
     }
   }
 
@@ -181,6 +205,7 @@ export class Film {
       if (lost > 12 && A.shown.has(txt)) continue; // the harness repeated itself, no need to
       A.shown.add(txt);
       const bl = this.open(A, tick, verb, cls);
+      if (verb === "you" && A.pending) { (tick.hides ||= []).push(A.pending); A.pending = null; }
       C.blocks = C.blocks || [];
       const spans = s.ids.map((id, k) => {
         const rec = { read: true, pos: s.a + ev.same + k, C, id };
@@ -230,7 +255,7 @@ export class Film {
     if (w === "<tool_call>") { this.open(A, tick, "runs"); T.mode = "runs"; return; }
     if (w === "</tool_call>") { T.mode = "says"; T.block = null; return; }
     // the bare harness acts through a fenced block
-    if (A.harness === "bare" && T.mode === "says" && /^\s*```/.test(w)) { this.open(A, tick, "runs"); T.mode = "fence"; T.lang = ""; return; }
+    if (A.harness === "bare" && T.mode === "says" && /^\s*```/.test(w)) { this.open(A, tick, "runs"); T.mode = "fence"; T.lang = ""; T.code = ""; return; }
     if (T.mode === "fence") {
       if (T.lang !== null) {
         if (!w.includes("\n")) { T.lang += w; return; }
@@ -238,7 +263,8 @@ export class Film {
         if (code && !/^(bash|sh|shell)$/.test(code)) { T.block.b.className = "b says code"; T.block.b.firstChild.textContent = "says"; }
         return;
       }
-      if (w.includes("```")) { T.mode = "says"; T.block = null; return; }
+      if (w.includes("```") && !inFile(T.code)) { T.mode = "says"; T.block = null; return; }
+      T.code += w;
     }
     if (!T.block || (T.block.verb !== T.mode && T.mode !== "fence")) {
       if (!w.trim()) return;
@@ -303,7 +329,8 @@ export class Film {
   // ---- people and other agents
   on_say(ev, tick) {
     (this.saidByYou = this.saidByYou || []).push(ev.text);
-    this.turns.push({ i: tick.i, status: "running" });
+    this.turns.push({ i: tick.i, status: "running", said: true, to: ev.to });
+    this.sent(this.order.filter(A => !ev.to || ev.to.includes(A.id)), tick, ev.text);
   }
   on_end(ev, tick) { this.turns.push({ i: tick.i, status: ev.status }); }
   on_ask(ev, tick, A) {
@@ -318,7 +345,6 @@ export class Film {
   }
   on_note(ev, tick, A) { if (A) { const b = this.line(A, tick, "note", ev.text); if (ev.bad) b.b.classList.add("bad"); tick.fail = !!ev.bad; } }
   on_check(ev, tick, A) {
-    A.verdict = tick;
     const b = this.line(A, tick, "check", h("b", "", ev.ok ? "passed" : "failed"), ev.out ? `: ${ev.out.split("\n").at(-1).slice(0, 220)}` : "");
     b.b.classList.toggle("bad", !ev.ok);
     tick.fail = !ev.ok;
@@ -331,8 +357,8 @@ export class Film {
   seek(i) {
     i = Math.max(-1, Math.min(i, this.ticks.length - 1));
     if (i === this.cur) return;
-    if (i > this.cur) for (let k = this.cur + 1; k <= i; k++) for (const e of this.ticks[k].els) e.classList.remove("x");
-    else for (let k = this.cur; k > i; k--) for (const e of this.ticks[k].els) e.classList.add("x");
+    if (i > this.cur) for (let k = this.cur + 1; k <= i; k++) { const t = this.ticks[k]; for (const e of t.els) e.classList.remove("x"); if (t.hides) for (const e of t.hides) e.hidden = true; }
+    else for (let k = this.cur; k > i; k--) { const t = this.ticks[k]; for (const e of t.els) e.classList.add("x"); if (t.hides) for (const e of t.hides) e.hidden = false; }
     this.cur = i;
     for (const A of this.order) {
       const t = A.now = this.last(A, i);
@@ -341,7 +367,8 @@ export class Film {
       if (old !== at) { old?.classList.remove("cur"); at?.classList.add("cur"); A.mark = at; }
       let q = t;
       while (q && !q.els.length) q = A.ticks[q.n - 1];
-      A.tail = q?.els.at(-1) || null;
+      const s = A.sents.findLast(s => s.i <= i);
+      A.tail = s && (!q || s.i > q.i) ? s.b : q?.els.at(-1) || null;
     }
   }
   last(A, i) { // last tick of this actor at or before i
@@ -364,13 +391,18 @@ export class Film {
   }
   status(A) {
     const t = A.now;
-    if (!t) return "waiting";
+    if (!t) return "about to start";
     if (A.steps) { const p = this.page(A); return p ? `step ${p.ev.n}${p.ev.score === undefined ? "" : `, surprise ${p.ev.score.toFixed(1)} bits`}` : "about to look"; }
-    const v = A.verdict && A.verdict.i <= this.cur ? A.verdict.ev : null;
+    const turn = this.turns.findLast(x => x.i <= this.cur), since = this.turns.findLast(x => x.i <= this.cur && x.said)?.i ?? -1;
+    let vt = t;
+    while (vt && vt.i > since && vt.k !== "check") vt = A.ticks[vt.n - 1];
+    const v = vt && vt.i > since && vt.k === "check" ? vt.ev : null;
     if (v) return [h("b", "", v.ok ? "passed" : "failed")];
     let q = t;
-    while (q && ["file", "deep", "voc"].includes(q.k)) q = A.ticks[q.n - 1];
-    if (q?.k !== "done" && this.turns.findLast(x => x.i <= this.cur)?.status === "stopped") return "stopped";
+    while (q && ["file", "deep", "voc", "h", "note"].includes(q.k)) q = A.ticks[q.n - 1];
+    if (!q) return "starting";
+    if (q.i < since && turn.to?.includes(A.id) !== false) return turn.said ? "about to start" : turn.status;
+    if (q?.k !== "done" && turn?.status === "stopped") return "stopped";
     switch (q?.k) {
       case "ctx": case "read": return "reading";
       case "tok": return { thinks: "thinking", says: "talking", runs: "acting", fence: "acting" }[q.rec.mode];
@@ -378,6 +410,7 @@ export class Film {
       case "run": return q.ev.start ? "running a command" : "looking at the result";
       case "ask": return "waiting for " + (this.actors[q.ev.to]?.name || "");
       case "done": return { done: "finished", stopped: "stopped", failed: "gave up" }[q.ev.state] || q.ev.state;
+      case "check": return "checked";
       default: return "";
     }
   }

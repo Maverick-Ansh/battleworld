@@ -8,7 +8,7 @@ One page, one ink, three papers: black, white, sepia. The darkness of a word mea
 
 Open `BattleWorld.ipynb` in Colab with a GPU, or on Kaggle with two T4s and internet on, and run the two cells. The second one prints your link and the models stay up while the notebook does.
 
-The link goes through Gradio's share service, which Hugging Face runs. Anyone who has the whole link, key included, can use the page, so treat it like a password. It changes with every launch. Your replays do not.
+The link goes through Gradio's share service, which Hugging Face runs. Anyone who has the whole link, key included, can use the page, so treat it like a password. It stays the same until the notebook restarts. Your replays stay for good.
 
 * `HF_TOKEN` in the notebook's secrets: replays are saved, while they happen, to a private dataset in your own Hugging Face account, and come back on the next machine. It needs to be a write token.
 * `GITHUB_TOKEN` in the notebook's secrets: only needed while this repository is private.

@@ -80,6 +80,19 @@ def test_bash_block():
     assert wire.bash_block("```python\nx\n```") is None and wire.bash_block("done") is None
 
 
+def test_fences():
+    doc = "```bash\ncat > README.md << 'EOF'\n# zed\n```bash\nzed run\n```\nMIT License\nEOF\ncat README.md\n"
+    for n in range(len(doc)):  # never closed early, whatever has been written so far
+        assert not wire.fenced(doc[:n])[1], doc[:n]
+    cmd, shut = wire.fenced(doc + "```")
+    assert shut and cmd.endswith("cat README.md") and "MIT License" in cmd
+    assert wire.bash_block(doc + "```\nDone") == cmd
+    assert wire.fenced("no") == (None, False)
+    assert wire.bash_block("```bash\ncat > a << EOF\nhi\n```") == "cat > a << EOF\nhi"  # forgot EOF
+    assert wire.bash_block("```bash\nls") == "ls" and wire.bash_block("```bash\nls```") == "ls"
+    assert wire.bash_block("```python\nx\n```") is None
+
+
 def test_log():
     async def go(d):
         g = Log(d, {"id": "x", "title": "t"})
@@ -159,6 +172,10 @@ def test_box():
             assert ch["a.txt"]["op"] == "edit" and ch["a.txt"]["marks"] == [[2, 3]] and ch["b.txt"]["op"] == "new"
             r = await b.sh("sleep 30", timeout=1)
             assert r["code"] == 124 and r["ms"] < 8000, r
+            r = await b.sh("echo up; sleep 60 & sleep 61 & echo pid $!")
+            assert r["code"] == 0 and r["ms"] < 4000 and "up" in r["out"], r
+            if b.user and sys.platform != "win32":
+                assert b.sweep() == 2 and b.sweep() == 0
             r = await b.sh("env")
             assert "TOKEN" not in r["out"], r
             if sys.platform != "win32":

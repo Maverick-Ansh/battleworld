@@ -36,6 +36,7 @@ class Box:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.own()
         self.seen: dict[str, tuple] = {}
+        self.left: list = []  # commands that ended, and may have left something running
 
     def own(self):
         if ROOT:
@@ -76,8 +77,14 @@ class Box:
                 while chunk := await p.stdout.read(65536):
                     if len(out) < 2 << 20:
                         out += chunk
-            await asyncio.wait_for(pump(), timeout)
-            code = await asyncio.wait_for(p.wait(), 5)
+            reading = asyncio.create_task(pump())
+            try:
+                code = await asyncio.wait_for(p.wait(), timeout)
+                # the command is over, but something it left in the background may hold the pipe open
+                await asyncio.wait({reading}, timeout=1)
+            finally:
+                reading.cancel()
+            self.left.append(p.pid)
         except asyncio.TimeoutError:
             kill(p)
             code, note = 124, f"\n[stopped after {int(timeout)} seconds]"
@@ -143,6 +150,23 @@ class Box:
                     marks.append([j1, j2])
         return {"path": rel, "op": op, "size": size, "text": new[:60_000], "marks": marks,
                 "add": sum(e - s for s, e in marks), "del": dels}
+
+    def sweep(self) -> int:
+        """Stop whatever its commands left running in the background."""
+        n, groups = 0, {str(g) for g in self.left}
+        self.left.clear()
+        if not ROOT or not groups:
+            return 0
+        import pwd
+        uid = pwd.getpwnam(self.user).pw_uid
+        for d in Path("/proc").glob("[0-9]*"):
+            try:  # only this agent's own processes, and only from commands of this run
+                if d.stat().st_uid == uid and (d / "stat").read_text().rpartition(")")[2].split()[2] in groups:
+                    os.kill(int(d.name), signal.SIGKILL)
+                    n += 1
+            except (OSError, IndexError):
+                continue
+        return n
 
     def remove(self):
         shutil.rmtree(self.dir.parent, ignore_errors=True)

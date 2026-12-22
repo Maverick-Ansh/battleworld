@@ -272,10 +272,34 @@ def responses_events(model: str, got: dict, usage: dict, why: str, free: set):
 
 # ----------------------------------------------------------- the bare harness
 
-FENCE = re.compile(r"```(?:bash|sh|shell)[ \t]*\n(.*?)(?:\n```|```|\Z)", re.S)
+FENCE = re.compile(r"```(?:bash|sh|shell)[ \t]*\n")
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+
+
+def fenced(text: str) -> tuple[str | None, bool]:
+    """The first bash block and whether it is closed. A ``` inside a file that is
+    being written with a heredoc belongs to the file and closes nothing."""
+    m = FENCE.search(text)
+    if not m:
+        return None, False
+    lines, until, last = text[m.end():].split("\n"), None, None
+    for n, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            last = n
+            if until is None:
+                return "\n".join(lines[:n]), True
+        if until is not None:
+            if line.strip() == until:
+                until = None
+        elif h := HEREDOC.search(line):
+            until = h.group(2)
+    if last is not None and until is not None:  # the file was never finished, so the last fence is the best guess
+        lines = lines[:last]
+    body = "\n".join(lines)
+    return body[:-3] if body.endswith("```") else body, False
 
 
 def bash_block(text: str) -> str | None:
     """The one command the bare harness will run, or None when the model is done."""
-    m = FENCE.search(text)
-    return m.group(1).strip() if m and m.group(1).strip() else None
+    cmd = (fenced(text)[0] or "").strip()
+    return cmd or None
