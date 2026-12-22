@@ -1,0 +1,132 @@
+"""No GPU needed: python tests/test_core.py"""
+
+import asyncio
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from battleworld import wire  # noqa: E402
+from battleworld.box import Box  # noqa: E402
+from battleworld.log import Log  # noqa: E402
+
+TOOLS = [{"type": "function", "function": {"name": "edit", "parameters": {"properties": {
+    "path": {"type": "string"}, "line": {"type": "integer"}, "all": {"type": "boolean"}, "tags": {"type": "array"}}}}}]
+RAW = """Look first.
+</think>
+
+I will edit it.
+
+<tool_call>
+<function=edit>
+<parameter=path>
+a b.py
+</parameter>
+<parameter=line>
+12
+</parameter>
+<parameter=all>
+true
+</parameter>
+<parameter=tags>
+["x", "y"]
+</parameter>
+</function>
+</tool_call><|im_end|>"""
+
+
+def test_parse():
+    p = wire.parse("<think>" + RAW, TOOLS)
+    assert p["think"] == "Look first." and p["text"] == "I will edit it."
+    assert p["calls"][0]["name"] == "edit"
+    assert p["calls"][0]["args"] == {"path": "a b.py", "line": 12, "all": True, "tags": ["x", "y"]}
+    assert wire.parse("<think>no end", TOOLS) == {"think": "no end", "text": "", "calls": []}
+    assert wire.parse("plain words")["text"] == "plain words"
+
+
+def test_chat_round_trip():
+    p = wire.parse("<think>" + RAW, TOOLS)
+    r = wire.chat_reply("m", p, {"in": 5, "out": 7}, "stop")
+    msg = r["choices"][0]["message"]
+    assert r["choices"][0]["finish_reason"] == "tool_calls"
+    back, _ = wire.from_chat({"messages": [{"role": "system", "content": "S"}, {"role": "user", "content": [{"type": "text", "text": "hi"}]},
+                                           msg, {"role": "tool", "content": "done"}]})
+    assert [m["role"] for m in back] == ["system", "user", "assistant", "tool"]
+    assert back[2]["reasoning_content"] == "Look first." and back[2]["tool_calls"][0]["function"]["arguments"]["line"] == 12
+    chunks = list(wire.chat_chunks(r))
+    assert chunks[-1]["usage"]["prompt_tokens"] == 5 and chunks[-2]["choices"][0]["finish_reason"] == "tool_calls"
+
+
+def test_responses_round_trip():
+    p = wire.parse("<think>" + RAW, TOOLS)
+    ev = list(wire.responses_events("m", p, {"in": 5, "out": 7}, "stop", {"edit"}))
+    assert ev[0]["type"] == "response.created" and ev[-1]["type"] == "response.completed"
+    assert [e["sequence_number"] for e in ev] == list(range(1, len(ev) + 1))
+    items = ev[-1]["response"]["output"]
+    assert [i["type"] for i in items] == ["reasoning", "message", "custom_tool_call"]
+    msgs, tools, free = wire.from_responses({"instructions": "S", "input": [
+        {"role": "user", "content": [{"type": "input_text", "text": "hi"}]}, *items,
+        {"type": "custom_tool_call_output", "call_id": "x", "output": "ok"}],
+        "tools": [{"type": "custom", "name": "patch", "description": "d"}, {"type": "web_search"}]})
+    assert [m["role"] for m in msgs] == ["system", "user", "assistant", "tool"]
+    assert msgs[2]["reasoning_content"] == "Look first." and free == {"patch"} and len(tools) == 1
+
+
+def test_bash_block():
+    assert wire.bash_block("a\n```bash\nls -a\n```\nb") == "ls -a"
+    assert wire.bash_block("```python\nx\n```") is None and wire.bash_block("done") is None
+
+
+def test_log():
+    async def go(d):
+        g = Log(d, {"id": "x", "title": "t"})
+        g.add("begin", task="é")
+        g.add("tok", a="a", id=3)
+        try:
+            g.add("tok", t=5)
+            raise SystemExit("a line overwrote its own time")
+        except AssertionError:
+            pass
+        g.close()
+        again = Log.load(d)
+        assert again.lines == g.lines and not again.open
+        again.reopen()
+        again.add("say", text="more")
+        ts = [json.loads(x)["t"] for x in again.lines]
+        assert ts == sorted(ts) and json.loads(again.lines[-1])["i"] == 2
+        again.close()
+    with tempfile.TemporaryDirectory() as d:
+        asyncio.run(go(Path(d) / "r"))
+
+
+def test_box():
+    async def go():
+        b = Box("t", "test-run", "t")
+        try:
+            b.put({"a.txt": "one\ntwo\n"})
+            b.changes()
+            r = await b.sh("cat a.txt; echo three >> a.txt; echo hi > b.txt; exit 3")
+            assert r["out"] == "one\ntwo" and r["code"] == 3, r
+            ch = {c["path"]: c for c in b.changes()}
+            assert ch["a.txt"]["op"] == "edit" and ch["a.txt"]["marks"] == [[2, 3]] and ch["b.txt"]["op"] == "new"
+            r = await b.sh("sleep 30", timeout=1)
+            assert r["code"] == 124 and r["ms"] < 8000, r
+            r = await b.sh("env")
+            assert "TOKEN" not in r["out"], r
+            if sys.platform != "win32":
+                r = await b.sh("id -un; cat /root/.ssh/* /content/battleworld/data/.keys 2>&1 | head -c 200")
+                assert r["out"].startswith("bwt") and "PRIVATE" not in r["out"], r
+        finally:
+            b.remove()
+    asyncio.run(go())
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            if name == "test_box" and sys.platform == "win32":
+                print("skip", name, "(needs Linux)")
+                continue
+            fn()
+            print("ok  ", name)
