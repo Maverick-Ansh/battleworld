@@ -335,12 +335,12 @@ export class Film {
     while (lo <= hi) { const m = (lo + hi) >> 1; if (this.ticks[m].rt <= rt) { r = m; lo = m + 1; } else hi = m - 1; }
     return r;
   }
-  scroll() {
+  scroll(exact) { // exact: land there no matter how far away we are
     for (const A of this.order) {
       if (!A.follow || !A.tail) continue;
       const box = A.scroll.getBoundingClientRect(), r = A.tail.getBoundingClientRect();
       const want = box.top + box.height * 0.72;
-      if (r.bottom > want || r.bottom < box.top + 40) A.scroll.scrollTop += r.bottom - want;
+      if (exact || r.bottom > want || r.bottom < box.top + 40) A.scroll.scrollTop += r.bottom - want;
     }
   }
   status(A) {

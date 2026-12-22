@@ -54,6 +54,7 @@ class Log:
         self.open = True
 
     def add(self, k: str, **d) -> dict:
+        assert not {"i", "t"} & d.keys(), f"{k} would overwrite its own place in the log"
         ev = {"i": len(self.lines), "t": int((time.time() - self.t0) * 1000), "k": k, **d}
         line = json.dumps(ev, ensure_ascii=False, separators=(",", ":"))
         self.lines.append(line)

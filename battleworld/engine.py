@@ -342,7 +342,6 @@ class Engine:
         mine = lp.gather(-1, pick[:, None])[:, 0].exp()
         pick, mine, ent, av, ai, w, c = (t.tolist() for t in (
             pick, mine, ent, av.exp(), ai, w[:, :, :5].flatten(1), c[:, :, 0]))
-        now = time.time()
         for b, j in enumerate(jobs):
             tid = pick[b]
             if j.phase == "dream":
@@ -360,7 +359,7 @@ class Engine:
             j.out.append(tid)
             j.seen.add(tid)
             j.next = tid
-            j.send({"k": "tok", "id": tid, "p": round(mine[b], 4), "h": round(ent[b], 2), "t": round(now - j.t0, 3),
+            j.send({"k": "tok", "id": tid, "p": round(mine[b], 4), "h": round(ent[b], 2),
                     "alt": [[i, round(p, 3)] for i, p in zip(ai[b], av[b]) if p > 0.002],
                     "lens": w[b], "conf": c[b]})
             if tid in g.stops or (j.halt and self._fenced(m, j, tid)):

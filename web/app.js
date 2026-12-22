@@ -162,7 +162,7 @@ async function show(id) {
     if (first && !more) {
       first = false;
       S.live = open;
-      f.seek(f.ticks.length - 1); f.scroll(); S.dirty = true;
+      f.seek(f.ticks.length - 1); land(); S.dirty = true;
     }
     if (open !== S.open || !more) { const ended = S.open && !open; S.open = open; bar(); if (ended) refresh().catch(() => {}); }
     if (!open && !more) { await new Promise(z => { S.wake = z; }); } // finished: sleep until someone says or reads something
@@ -184,10 +184,12 @@ function go(i, how = {}) {
   if (!how.play) S.playing = false;
   $("#cols").classList.toggle("ghost", !!how.ghost);
   f.seek(i);
-  if (!how.still) { if (how.jump) for (const A of f.order) A.follow = true; f.scroll(); }
+  if (how.jump) { for (const A of f.order) A.follow = true; land(); } else if (!how.still) f.scroll();
   S.dirty = true;
   bar();
 }
+/** Blocks off screen only have a guessed height, so settle over a few frames. */
+function land(n = 4) { S.film?.scroll(true); if (n) requestAnimationFrame(() => land(n - 1)); }
 /** Look at one moment without folding away what came after it. */
 function inspect(tick, pick) { if (tick.A) S.focus = tick.A; go(tick.i, { ghost: true, still: true, pick }); }
 
@@ -316,7 +318,7 @@ function mind() {
   if (!m) { for (const q of ["#words", "#layers", "#alts", "#deep"]) $(q).replaceChildren(); return; }
 
   // words it is holding but not saying
-  const T = thoughts(A, m).slice(0, 8), top = T[0]?.s || 1;
+  const T = thoughts(A, m).slice(0, 7), top = T[0]?.s || 1;
   $("#words").replaceChildren(...T.map(w => {
     const later = (A.saidAt.get(w.key) || []).find(n => n > m.n);
     const li = h("li", "", w.w, w.han ? h("i", "", w.han) : null, later !== undefined ? h("small", "", `says it ${num(later - m.n)} tokens later`) : null);
@@ -425,7 +427,7 @@ function setView(v) {
   for (const b of $("#views").children) b.setAttribute("aria-selected", b.dataset.v === v);
   $("#sheet").hidden = v === "story";
   S.sheetKey = null; S.dirty = true;
-  if (S.film && v === "story") S.film.scroll();
+  if (S.film && v === "story") land();
 }
 function sheet() {
   const f = S.film, A = S.focus, box = $("#sheet");
