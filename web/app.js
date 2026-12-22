@@ -51,7 +51,7 @@ function drawRuns() {
   for (const r of S.state.runs) {
     const d = day(r.created);
     if (d !== last) { box.append(h("h3", "", dayName(d))); last = d; }
-    const names = [...new Set(r.actors.map(a => short(a.model).replace(/^Qwen/, "")))].join(r.mode === "battle" ? " vs " : ", ");
+    const names = [...new Set(r.actors.map(a => short(a.model).replace(/^Qwen/, "") + ({ deepseek: " on DeepSeek", sakana: " on Sakana" }[a.harness] || "")))].join(r.mode === "battle" ? " vs " : ", ");
     const rm = h("button", "rm", "Delete");
     rm.onclick = attempt(async e => {
       e.preventDefault();
@@ -60,8 +60,8 @@ function drawRuns() {
       if (S.id === r.id) location.hash = "";
       await refresh();
     });
-    const a = h("a", r.id === S.id ? "on" : "", r.title, h("small", "", [names, outcome(r)].filter(Boolean).join(", ")), rm);
-    a.href = "#" + r.id;
+    const a = h("a", r.id === S.id ? "on" : "", h("span", "", r.title), h("small", "", [names, outcome(r)].filter(Boolean).join(", ")), rm);
+    a.href = "#" + r.id; a.title = r.title;
     box.append(a);
   }
   if (!S.state.runs.length) box.append(h("h3", "", "Everything you run is kept here."));
