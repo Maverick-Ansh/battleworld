@@ -399,7 +399,7 @@ export class Film {
     const v = vt && vt.i > since && vt.k === "check" ? vt.ev : null;
     if (v) return [h("b", "", v.ok ? "passed" : "failed")];
     let q = t;
-    while (q && ["file", "deep", "voc", "h", "note"].includes(q.k)) q = A.ticks[q.n - 1];
+    while (q && ["file", "deep", "voc", "h", "note", "answer"].includes(q.k)) q = A.ticks[q.n - 1];
     if (!q) return "starting";
     if (q.i < since && turn.to?.includes(A.id) !== false) return turn.said ? "about to start" : turn.status;
     if (q?.k !== "done" && turn?.status === "stopped") return "stopped";

@@ -81,6 +81,48 @@ class Seq:
         return m, keep
 
 
+class Shelf:
+    """A harness opens every run with the same thousands of words. They are read
+    once, and what the model remembers of them waits here, in the computer's own
+    memory, for the next run that begins the same way."""
+
+    LEAST, MOST = 1024, 6  # shorter openings are not worth it; entries kept
+
+    def __init__(self):
+        self.books: list[dict] = []
+
+    def cuts(self, ids, im_start) -> list[int]:
+        """Openings end where a message ends."""
+        return [i for i, t in enumerate(ids) if t == im_start and i >= self.LEAST][:3]
+
+    def put(self, cache: Cache, ids, n: int, seen: list[dict], carry):
+        key = ids[: n + 1]  # one more, because its surprise is already known
+        if any(b["ids"] == key for b in self.books):
+            return
+        s = cache.snap()
+        cpu = lambda d: {i: t.to("cpu") for i, t in d.items()}
+        self.books.append({"ids": key, "n": n, "conv": cpu(s["conv"]), "rec": cpu(s["rec"]), "seen": list(seen), "carry": carry,
+                           "k": {i: t[:, :, :n].to("cpu") for i, t in cache.k.items()},
+                           "v": {i: t[:, :, :n].to("cpu") for i, t in cache.v.items()}, "used": time.time()})
+        if len(self.books) > self.MOST:
+            self.books.remove(min(self.books, key=lambda b: b["used"]))
+
+    def take(self, ids, device) -> tuple[Cache, dict] | None:
+        fit = [b for b in self.books if len(ids) > b["n"] + 1 and ids[: b["n"] + 1] == b["ids"]]
+        if not fit:
+            return None
+        b = max(fit, key=lambda b: b["n"])
+        b["used"], n, c = time.time(), b["n"], Cache(1, len(ids) + 512)
+        for name in ("k", "v"):
+            for i, t in b[name].items():
+                big = torch.zeros((1, t.shape[1], c.cap, t.shape[3]), dtype=t.dtype, device=device)
+                big[:, :, :n] = t.to(device)
+                getattr(c, name)[i] = big
+        c.conv, c.rec = ({i: t.to(device) for i, t in b[d].items()} for d in ("conv", "rec"))
+        c.n = [n]
+        return c, b
+
+
 class Job:
     def __init__(self, body, send):
         self.b, self.send = body, send
@@ -102,6 +144,8 @@ class Job:
         self.dreamt: list[int] = []
         self.t0 = time.time()
         self.seen: set[int] = set()
+        self.cuts: list[int] = []
+        self.reads: list[dict] = []
 
 
 class Model:
@@ -120,6 +164,7 @@ class Model:
         self.reads: collections.deque = collections.deque()
         self.reading = None
         self.rate = self.speed = 0.0
+        self.shelf = Shelf()
 
     def thread(self, seq: str, ids: list[int]) -> tuple[str, int]:
         """Harnesses hold side conversations (a title, a summary) under the same
@@ -316,19 +361,27 @@ class Engine:
             self._room(SPARE + 2 * len(ids) * m.weight)  # twice, because growing means holding both copies
             s = m.seqs.setdefault(j.seq_id, Seq())
             same, keep = s.rewind(ids)
+            j.prev_logits, j.cuts, j.reads = None, [], []
+            if keep < Shelf.LEAST:
+                j.cuts = m.shelf.cuts(ids, g.im_start)
+                if got := m.shelf.take(ids, g.device):
+                    s.cache, book = got
+                    keep, s.ids, s.snaps = book["n"], ids[: book["n"]], []
+                    s.save()
+                    j.prev_logits, j.reads = book["carry"], list(book["seen"])
             s.cache.room(len(ids) - keep + 512)
             j.at, j.phase = keep, "read"
             # the turn that is about to be written starts at the last <|im_start|>
             j.turn = len(ids) - 1 - ids[::-1].index(g.im_start) if g.im_start in ids else len(ids)
-            j.prev_logits = None
             j.vec = {}
             j.send({"k": "ctx", "n": len(ids), "same": same, "kept": keep, "side": j.thread, "ids": ids[same:]})
+            for r in j.reads:  # what it noticed the first time it read this
+                j.send(dict(r))
         s = m.seqs[j.seq_id]
         s.used = time.time()
         a = j.at
         b = min(a + CHUNK, len(j.ids))
-        if a < j.turn < b:
-            b = j.turn
+        b = min([c for c in (j.turn, *j.cuts) if a < c < b], default=b)
         x, taps = g.run(torch.tensor([j.ids[a:b]], device=g.device), s.cache)
         s.ids = j.ids[:b]
         # how surprising was each token to the model that was about to predict it?
@@ -354,8 +407,12 @@ class Engine:
             out.update(lat=lo, lens=rows, conf=conf)
             if m.reader:
                 self._keep(m, j, lo, taps[:, 0, lo - a :])
+        if j.cuts:
+            j.reads.append(dict(out))
         j.send(out)
         j.at = b
+        if b in j.cuts:
+            m.shelf.put(s.cache, j.ids, b, j.reads, j.prev_logits)
         if b == j.turn or (b == len(j.ids) and j.turn == len(j.ids)):
             s.save()
         if b == len(j.ids):

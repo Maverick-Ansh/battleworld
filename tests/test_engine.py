@@ -10,7 +10,7 @@ from pathlib import Path
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from battleworld.engine import Seq  # noqa: E402
+from battleworld.engine import Seq, Shelf  # noqa: E402
 from battleworld.glass import Cache, Glass, find_lens  # noqa: E402
 
 name, _, quant = (sys.argv[1] if len(sys.argv) > 1 else "Qwen/Qwen3.5-2B").partition(":")
@@ -80,6 +80,23 @@ with torch.inference_mode():
     c, _ = fill(ids + [want, 11])
     x2, _ = g.run(T([11]), c); x1, _ = g.run(T([11]), s.cache)
     assert cos(x1, x2) > 0.995, cos(x1, x2)
+
+    # 3b. an opening taken from the shelf == the same opening read again
+    long = g.encode(g.render([{"role": "system", "content": "You are careful. " + "Rule: check your work twice. " * 260}, {"role": "user", "content": texts[1]}]))
+    other = g.encode(g.render([{"role": "system", "content": "You are careful. " + "Rule: check your work twice. " * 260}, {"role": "user", "content": texts[0]}]))
+    shelf = Shelf(); cut = shelf.cuts(long, g.im_start)[0]
+    c = Cache(1, 512); g.run(T(long[:cut]), c); shelf.put(c, long, cut, [], None)
+    assert shelf.take(prompts[0], g.device) is None
+    c1, book = shelf.take(other, g.device)
+    t0 = time.time(); x1, _ = g.run(T(other[cut:]), c1); torch.cuda.synchronize(); fast = time.time() - t0
+    t0 = time.time(); c2, l2 = fill(other); torch.cuda.synchronize(); slow = time.time() - t0
+    t1 = t2 = l2.argmax(-1); l1 = g.logits(x1[:, -1]); near, alike = cos(l1, l2), int(l1.argmax() == l2.argmax())
+    for _ in range(20):
+        a, _ = g.lean.step(t1, c1); b, _ = g.lean.step(t2, c2); t1, t2 = g.logits(a[:, -1]).argmax(-1), g.logits(b[:, -1]).argmax(-1)
+        alike += int(t1 == t2)
+        t1 = t2
+    print(f"shelf: {cut} of {len(other)} tokens remembered, cosine {near:.5f}, {alike}/21 same choice, {fast:.2f} s instead of {slow:.2f} s")
+    assert near > 0.995 and alike >= 20
 
     # 4. speed
     for B in (1, 3):
