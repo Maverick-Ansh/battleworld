@@ -100,6 +100,7 @@ h3 button { font-size: 12px; margin-left: auto; text-decoration: underline; text
 .col > header .st b { font-size: 13px; color: var(--ink); }
 .ml { flex-basis: 100%; height: 21px; overflow: hidden; white-space: pre; text-overflow: ellipsis; color: var(--ink); word-spacing: 6px; }
 .solo .ml { display: none; }
+.st button { margin-left: 16px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--i30); }
 .solo .col > header b.nm { display: none; }
 .scroll { flex: 1; overflow-y: auto; padding: 12px 28px 40vh; overflow-anchor: none; }
 
@@ -117,6 +118,7 @@ h3 button { font-size: 12px; margin-left: auto; text-decoration: underline; text
 .runs .t { border-left: 2px solid var(--ink); padding-left: 13px; }
 .expects .none:not(:only-child) { display: none; }
 .expects .t { border-left-style: dotted; font-style: italic; color: var(--i55); max-height: 8em; overflow: hidden; }
+.runs .v, .sees .v, .expects .v { line-height: 21px; }
 .runs { margin-bottom: 8px; }
 .expects { margin-bottom: 8px; }
 .long .t { max-height: 21em; overflow: hidden; -webkit-mask: linear-gradient(#000 80%, transparent); mask: linear-gradient(#000 80%, transparent); }

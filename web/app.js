@@ -259,7 +259,7 @@ function heads() {
       const b = h("button", "", f.crown === A.id ? "your winner" : "pick as winner");
       if (f.crown === A.id) b.className = "on";
       b.onclick = attempt(async e => { e.stopPropagation(); await api(`runs/${S.id}/crown`, { a: A.id }); f.crown = A.id; S.dirty = true; });
-      el.push("  ", b);
+      el.push(b);
     }
     A.st.replaceChildren(...el);
     if (many) {
@@ -321,7 +321,7 @@ function mind() {
   const T = thoughts(A, m).slice(0, 7), top = T[0]?.s || 1;
   $("#words").replaceChildren(...T.map(w => {
     const later = (A.saidAt.get(w.key) || []).find(n => n > m.n);
-    const li = h("li", "", w.w, w.han ? h("i", "", w.han) : null, later !== undefined ? h("small", "", `says it ${num(later - m.n)} tokens later`) : null);
+    const li = h("li", "", w.w, w.han ? h("i", "", w.han) : null, later !== undefined ? h("small", "", later - m.n === 1 ? "says it next" : `says it ${num(later - m.n)} tokens later`) : null);
     li.style.opacity = (0.35 + 0.65 * Math.sqrt(w.s / top)).toFixed(2);
     return li;
   }));
