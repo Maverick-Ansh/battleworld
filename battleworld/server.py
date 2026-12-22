@@ -221,17 +221,20 @@ def make_app(arena: Arena, key: str) -> web.Application:
             return web.json_response(whole(finish(got), got))
         resp = web.StreamResponse(headers={"content-type": "text/event-stream", "cache-control": "no-cache"})
         await resp.prepare(req)
-        while not turn.done():
-            await asyncio.wait({turn}, timeout=5)
-            if not turn.done():
-                await resp.write(b": thinking\n\n")
         try:
-            got = turn.result()
-        except (RuntimeError, asyncio.CancelledError) as e:
-            await resp.write(b"data: " + json.dumps({"error": {"message": str(e)}}).encode() + b"\n\n")
-            return resp
-        for f in frames(finish(got), got):
-            await resp.write(f)
+            while not turn.done():
+                await asyncio.wait({turn}, timeout=5)
+                if not turn.done():
+                    await resp.write(b": thinking\n\n")
+            try:
+                got = turn.result()
+            except (RuntimeError, asyncio.CancelledError) as e:
+                await resp.write(b"data: " + json.dumps({"error": {"message": str(e)}}).encode() + b"\n\n")
+                return resp
+            for f in frames(finish(got), got):
+                await resp.write(f)
+        except ConnectionResetError:
+            pass  # the harness hung up. The run ends such a turn itself
         return resp
 
     @r.post("/v1/chat/completions")

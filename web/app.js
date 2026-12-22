@@ -9,13 +9,26 @@ const MARK = new Set(["ctx", "run", "ask", "answer", "check", "dream0", "done"])
 
 // ---------------------------------------------------------------- talking to the box
 const KEY = new URLSearchParams(location.search).get("k"); // sent along too, for browsers that refuse the cookie
-async function api(path, body) {
-  const headers = KEY ? { "x-key": KEY } : {};
-  const r = await fetch("/api/" + path, body === undefined ? { headers } : { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) })
-    .catch(() => { throw new Error("The machine cannot be reached. Is the notebook still open?"); });
-  if (r.ok) return r;
+async function api(path, body, quiet = body === undefined ? 10 : 40) { // give up after this many seconds without a byte
+  const headers = KEY ? { "x-key": KEY } : {}, stop = new AbortController(), parts = [];
+  let r, timer;
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), quiet * 1000); };
+  alive();
+  try {
+    r = await fetch("/api/" + path, { signal: stop.signal, ...(body === undefined ? { headers } : { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }) });
+    for (const from = r.body.getReader(); ;) {
+      alive();
+      const { done, value } = await from.read();
+      if (done) break;
+      parts.push(value);
+    }
+  } catch {
+    throw new Error(stop.signal.aborted ? "The machine did not answer in time." : "The machine cannot be reached. Is the notebook still open?");
+  } finally { clearTimeout(timer); }
+  const text = await new Blob(parts).text();
+  if (r.ok) return { headers: r.headers, text, json: () => JSON.parse(text) };
   let msg = `The machine answered ${r.status}.`;
-  try { msg = (await r.json()).error || msg; } catch { /* not JSON */ }
+  try { msg = JSON.parse(text).error || msg; } catch { /* not JSON */ }
   throw Object.assign(new Error(msg), { status: r.status });
 }
 let toastT;
@@ -27,7 +40,7 @@ function toast(msg) {
 const attempt = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message); } };
 
 async function refresh() {
-  S.state = await (await api("state")).json();
+  S.state = (await api("state")).json();
   drawRuns(); drawFoot();
   if (!roster.length) drawRoster(); // until the models are there
   if ($("#ready > div").childElementCount !== (S.state.tasks || []).length + 1) drawReady();
@@ -138,7 +151,7 @@ function drawReady() {
     return b;
   }), (() => {
     const b = h("button", "", h("b", "", "A ball in a box"), h("span", "", "Not a language model but a small world model. It watches a ball, learns to guess the next moment, and sometimes dreams with its eyes closed."));
-    b.onclick = attempt(async () => { b.disabled = true; try { location.hash = (await (await api("ball", {})).json()).id; refresh(); } finally { b.disabled = false; } });
+    b.onclick = attempt(async () => { b.disabled = true; try { location.hash = (await api("ball", {})).json().id; refresh(); } finally { b.disabled = false; } });
     return b;
   })());
 }
@@ -149,7 +162,7 @@ const begin = attempt(async extra => {
   beginning = b.disabled = true; b.textContent = "Beginning"; $("#err").textContent = "";
   try {
     const actors = mode === "alone" ? roster.slice(0, 1) : roster;
-    const r = await (await api("runs", { mode, actors, thinking: $("#thinking").checked, dream: $("#dream").checked, ...extra })).json();
+    const r = (await api("runs", { mode, actors, thinking: $("#thinking").checked, dream: $("#dream").checked, ...extra })).json();
     if (extra.task) $("#task").value = "";
     location.hash = r.id;
     refresh().catch(() => {});
@@ -187,15 +200,14 @@ async function show(id, line) {
   while (token === S.token) {
     let r, text;
     try {
-      r = await api(`runs/${id}/log?n=${S.next}&wait=${first ? 0 : 20}`);
-      text = await r.text();
+      r = await api(`runs/${id}/log?n=${S.next}&wait=${first ? 0 : 8}`, undefined, first ? 10 : 14);
+      text = r.text;
       bad = 0;
     } catch (e) {
       if (token !== S.token) return;
       if (e.status === 404) { toast(e.message); location.hash = ""; return; }
       if (e.status === 401) { toast(e.message); return; }
-      if (++bad === 3) toast(`Lost the box: ${e.message}`);
-      if (first && bad > 3) return;
+      if (++bad === 2) toast(`${e.message} Trying again.`);
       await new Promise(z => setTimeout(z, Math.min(8000, 500 * 2 ** bad)));
       continue;
     }
@@ -651,6 +663,12 @@ function wire() {
 
 wire(); colours();
 requestAnimationFrame(frame);
-refresh().catch(e => { $("#where").textContent = e.message; toast(e.message); }).finally(() => { open(); if (S.state) bar(); });
-setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
+open();
+(async () => { // ask how things are, every five seconds, one question at a time
+  for (let bad = 0; ; await new Promise(z => setTimeout(z, bad && !S.state ? 1000 : 5000))) {
+    if (document.hidden && S.state) continue;
+    try { await refresh(); if (bad || !S.film) bar(); bad = 0; }
+    catch (e) { if (++bad > 1 || !S.state) $("#where").textContent = e.status === 401 ? e.message : `${e.message} Trying again.`; }
+  }
+})();
 window.BW = S; // for the curious
