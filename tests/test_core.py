@@ -164,6 +164,27 @@ def test_delete():
         asyncio.run(go(Path(d)))
 
 
+def test_models_down():
+    """No run is started on models that are not there, and the reason is in words."""
+    from battleworld.arena import DOWN, Arena
+
+    async def go(d):
+        a = Arena(d, "http://127.0.0.1:9", "", Store(d, None))
+        a.models, a.homes = [{"id": "m"}], {"m": "http://127.0.0.1:9"}
+        await a.open()
+        try:
+            assert (await a.refresh())["error"] and a.models
+            a.create({"task": "hi", "actors": [{"model": "m", "harness": "bare"}]})
+            raise SystemExit("it started anyway")
+        except ValueError as e:
+            assert str(e) == DOWN
+        finally:
+            await a.http.close()
+        assert not a.runs and not (d / "runs").exists()
+    with tempfile.TemporaryDirectory() as d:
+        asyncio.run(go(Path(d)))
+
+
 def test_box():
     async def go():
         b = Box("t", "test-run", "t")

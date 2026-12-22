@@ -91,9 +91,15 @@ class Shelf:
     def __init__(self):
         self.books: list[dict] = []
 
-    def cuts(self, ids, im_start) -> list[int]:
-        """Openings end where a message ends."""
-        return [i for i, t in enumerate(ids) if t == im_start and i >= self.LEAST][:3]
+    def cuts(self, ids, im_start, text="", run="", encode=None) -> list[int]:
+        """An opening ends where a message ends, or on the line before this run's own name."""
+        at = [i for i, t in enumerate(ids) if t == im_start and i >= self.LEAST][:2]
+        if run and (i := text.find(run)) > 0:
+            head = encode(text[: text.rfind("\n", 0, i) + 1])
+            n = next((k for k, (a, b) in enumerate(zip(head, ids)) if a != b), min(len(head), len(ids))) - 1
+            if n >= self.LEAST and not any(c <= n for c in at):
+                at.append(n)
+        return sorted(at)
 
     def put(self, cache: Cache, ids, n: int, seen: list[dict], carry):
         key = ids[: n + 1]  # one more, because its surprise is already known
@@ -337,7 +343,8 @@ class Engine:
         j = m.waiting[0]
         g = m.g
         if j.phase == "wait" and j.ids is None and not j.cancel.is_set():
-            j.ids = g.encode(j.b.get("text") or g.render(j.b["messages"], j.b.get("tools"), j.b.get("thinking", True)))
+            j.text = j.b.get("text") or g.render(j.b["messages"], j.b.get("tools"), j.b.get("thinking", True))
+            j.ids = g.encode(j.text)
         if j.phase == "wait" and j.ids:
             j.seq_id, j.thread = m.thread(j.b["seq"], j.ids)
         if any(k.seq_id == j.seq_id for k in m.live):
@@ -363,7 +370,7 @@ class Engine:
             same, keep = s.rewind(ids)
             j.prev_logits, j.cuts, j.reads = None, [], []
             if keep < Shelf.LEAST:
-                j.cuts = m.shelf.cuts(ids, g.im_start)
+                j.cuts = m.shelf.cuts(ids, g.im_start, j.text, j.b["seq"].split("/")[0], g.encode)
                 if got := m.shelf.take(ids, g.device):
                     s.cache, book = got
                     keep, s.ids, s.snaps = book["n"], ids[: book["n"]], []

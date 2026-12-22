@@ -98,6 +98,12 @@ with torch.inference_mode():
     print(f"shelf: {cut} of {len(other)} tokens remembered, cosine {near:.5f}, {alike}/21 same choice, {fast:.2f} s instead of {slow:.2f} s")
     assert near > 0.995 and alike >= 20
 
+    mid = [g.render([{"role": "system", "content": "Rule: check your work twice.\n" * 260 + f"\nFolder: /home/x/{r}/a\nBe kind."}, {"role": "user", "content": "hi"}]) for r in ("run-one", "run-two")]
+    c = [shelf.cuts(g.encode(t), g.im_start, t, r, g.encode) for t, r in zip(mid, ("run-one", "run-two"))]
+    first, second = (g.encode(t) for t in mid)
+    print("cut before the run's own name:", c[0], "of", len(first))
+    assert c[0] == c[1] and first[: c[0][0] + 1] == second[: c[0][0] + 1] and len(first) - c[0][0] < 60
+
     # 4. speed
     for B in (1, 3):
         c = Cache.join([fill(prompts[0])[0] for _ in range(B)]) if B > 1 else fill(prompts[0])[0]
