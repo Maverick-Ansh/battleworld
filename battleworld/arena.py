@@ -161,6 +161,7 @@ class Run:
         self.voc: dict[str, str] = {}
         self.tasks: set = set()
         self.main: asyncio.Task | None = None
+        self.later: set = set()
         self.reads: list = []
 
     def build(self):
@@ -204,18 +205,27 @@ class Run:
             self.meta["status"] = "done"
         except asyncio.CancelledError:
             self.meta["status"] = "stopped"
-        for t in list(self.tasks):
-            if self.meta["status"] == "stopped":
-                t.cancel()
-        if self.tasks:
-            await asyncio.wait(self.tasks, timeout=20)
+        # a harness may leave without waiting for a side request, such as a title nobody will read
+        if self.tasks and self.meta["status"] == "done":
+            await asyncio.wait(self.tasks, timeout=5)
+        left = list(self.tasks)
+        for t in left:
+            t.cancel()
+        await asyncio.gather(*left, return_exceptions=True)
         self.meta["seconds"] = round(json.loads(self.log.lines[-1])["t"] / 1000)
         self.meta["tokens"] = sum(x.tokens for x in a)
         self.log.add("end", status=self.meta["status"], score=self.meta.get("score"))
         self.log.close()
         copy.cancel()
-        await self._late_reads()
+        t = asyncio.create_task(self._after())  # you can already say something more
+        self.later.add(t)
+        t.add_done_callback(self.later.discard)
+
+    async def _after(self):
         await self.arena.store.save(self.log)
+        if self.reads:
+            await self._late_reads()
+            await self.arena.store.save(self.log)
 
     async def _one(self, x: Actor, text):
         await x.work(text)

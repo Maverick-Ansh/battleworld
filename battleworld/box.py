@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = os.name == "posix" and hasattr(os, "geteuid") and os.geteuid() == 0
 HOMES = Path("/home") if ROOT else Path.home() / ".battleworld" / "homes"
 PATHS = "/opt/bw/bin:/opt/node/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-SKIP = {".git", "node_modules", "__pycache__", ".venv", ".cache", ".pytest_cache", ".npm"}
+SKIP = {".sakana", ".dsh", ".git", "node_modules", "__pycache__", ".venv", ".cache", ".pytest_cache", ".npm"}
 LIMIT = 9000
 
 
