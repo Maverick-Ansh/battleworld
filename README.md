@@ -20,6 +20,8 @@ The link goes through Gradio's share service, which Hugging Face runs. Anyone wh
 | Two T4s (Kaggle) | Qwen3.5-9B (4-bit) on one, Qwen3.5-4B on the other |
 | T4, 16 GB | Qwen3.5-4B and 2B |
 
+On a T4 the 4B writes about 19 tokens a second and the 4-bit 9B about 5. The first launch on a new machine spends a minute or two compiling.
+
 Or choose yourself: `launch(["Qwen/Qwen3.5-9B:nf4"])`.
 
 ## What you see
@@ -38,7 +40,7 @@ The strip at the bottom is the whole run. Tall ink is surprise, a full stroke is
 * **In sentences.** A natural language autoencoder (Fraser-Taliente et al., Anthropic, 2026) turns one hidden vector into a description. For Qwen3.5-9B we use the community fit [`therem/qwen3.5-9b-nla-L21-av-rl`](https://huggingface.co/therem/qwen3.5-9b-nla-L21-av-rl). Its own card warns that part of what it writes comes from recent words in the text, so read it as a hint. The 4B has no reader that works, and the page says so.
 * **What it expects.** After the model acts, and before the result exists, the engine lets it write the result itself, then rewinds. This never touches the run.
 
-These are measurements, not mind reading. A lens can miss a thought or show one that plays no part in the answer.
+These are measurements, not mind reading. A lens can miss a thought or show one that plays no part in the answer. On four of our own runs, a word the lens showed that had not been said lately was said 4 to 43 tokens later 4.2% of the time, against 2.1% for the same words at a random other moment of the same agent. So the signal is real, about twice chance, and most words on its mind are never spoken.
 
 ## Harnesses
 
