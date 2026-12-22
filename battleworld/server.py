@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import secrets
+import sys
 from pathlib import Path
 
 from aiohttp import web
@@ -73,7 +74,38 @@ def make_app(arena: Arena, key: str) -> web.Application:
     @ui
     async def create(req):
         await arena.refresh()
-        return web.json_response({"id": arena.create(await req.json()).id})
+        body = await req.json()
+        if body.get("mode") == "world":
+            w = arena.watch(body)
+            return web.json_response({"id": w.id, "token": w.token})
+        return web.json_response({"id": arena.create(body).id})
+
+    @r.post("/api/runs/{id}/world")
+    @ui
+    async def world(req):
+        w, b = arena.watched.get(req.match_info["id"]), await req.json()
+        if not w or not secrets.compare_digest(str(b.get("token")), w.token):
+            raise ValueError("This run is over, or that is not its token.")
+        await w.step(b)
+        return web.json_response({"n": w.steps})
+
+    @r.post("/api/ball")
+    @ui
+    async def ball(req):
+        """Start the example world model as its own process, like anyone else's."""
+        had = set(arena.watched)
+        p = await asyncio.create_subprocess_exec(
+            sys.executable, str(WEB.parent / "examples/ball.py"), "--url", arena.url,
+            env={"PATH": os.environ.get("PATH", ""), "HOME": "/tmp", "BW_KEY": key, "CUDA_VISIBLE_DEVICES": ""},
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        for _ in range(150):
+            new = set(arena.watched) - had
+            if new:
+                return web.json_response({"id": new.pop()})
+            if p.returncode is not None:
+                raise ValueError("It did not start: " + (await p.stderr.read()).decode()[-300:])
+            await asyncio.sleep(0.2)
+        raise ValueError("It did not start in time.")
 
     @r.get("/api/runs/{id}/log")
     @ui
@@ -109,6 +141,10 @@ def make_app(arena: Arena, key: str) -> web.Application:
         rid, what = req.match_info["id"], req.match_info["act"]
         body = await req.json() if req.can_read_body else {}
         run = arena.runs.get(rid)
+        if rid in arena.watched and what in ("stop", "delete"):
+            await arena.watched[rid].end("stopped")
+            if what == "stop":
+                return web.json_response({"ok": True})
         if what == "delete":
             if run:
                 run.stop()

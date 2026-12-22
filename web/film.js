@@ -63,8 +63,9 @@ export class Film {
     for (const m of ev.models || []) this.models[m.id] = m;
     for (const c of ev.actors) {
       const A = { ...c, ticks: [], calls: {}, talks: [], T: null, said: [], reads: [], files: [], wire: [], saidAt: new Map() };
+      if (c.harness === "world") A.steps = [];
       const st = h("span", "st"), ml = h("div", "ml"), scroll = h("div", "scroll");
-      const head = h("header", "", h("b", "nm", c.name), h("span", "", `${short(c.model)} on ${ROLE[c.harness] || c.harness}`), st, ml);
+      const head = h("header", "", h("b", "nm", c.name), h("span", "", A.steps ? c.model : `${short(c.model)} on ${ROLE[c.harness] || c.harness}`), st, ml);
       A.col = h("section", "col", head, scroll);
       A.head = head; A.st = st; A.ml = ml; A.shown = new Set(); A.scroll = scroll;
       A.follow = true;
@@ -73,6 +74,7 @@ export class Film {
       scroll.addEventListener("scroll", () => {
         if (!A.follow && A.tail && A.tail.getBoundingClientRect().bottom < scroll.getBoundingClientRect().bottom) A.follow = true;
       }, { passive: true });
+      if (A.steps) scroll.append(A.frame = h("div", "world"));
       this.actors[c.id] = A; this.order.push(A); this.cols.append(A.col);
     }
   }
@@ -267,6 +269,14 @@ export class Film {
     s.className = ""; delete s.dataset.k;
   }
 
+  // ---- a world model takes a step
+  on_world(ev, tick, A) { if (ev.score !== undefined) tick.bits = ev.score; A.steps.push(tick); }
+  page(A) { // the step under the cursor
+    let t = A.now;
+    while (t && t.k !== "world") t = A.ticks[t.n - 1];
+    return t;
+  }
+
   // ---- the world
   on_run(ev, tick, A) {
     if (ev.start) { A.wire.push({ tick, who: "runs", text: ev.cmd }); return; }
@@ -352,6 +362,7 @@ export class Film {
   status(A) {
     const t = A.now;
     if (!t) return "waiting";
+    if (A.steps) { const p = this.page(A); return p ? `step ${p.ev.n}${p.ev.score === undefined ? "" : `, surprise ${p.ev.score.toFixed(1)} bits`}` : "about to look"; }
     const v = A.verdict && A.verdict.i <= this.cur ? A.verdict.ev : null;
     if (v) return [h("b", "", v.ok ? "passed" : "failed")];
     let q = t;

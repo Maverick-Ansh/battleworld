@@ -112,7 +112,11 @@ function drawReady() {
     const b = h("button", "", h("b", "", t.title), h("span", "", t.task));
     b.onclick = () => begin({ ready: t.id });
     return b;
-  }));
+  }), (() => {
+    const b = h("button", "", h("b", "", "A ball in a box"), h("span", "", "Not a language model but a small world model. It watches a ball, learns to guess the next moment, and sometimes dreams with its eyes closed."));
+    b.onclick = attempt(async () => { b.disabled = true; try { location.hash = (await (await api("ball", {})).json()).id; refresh(); } finally { b.disabled = false; } });
+    return b;
+  })());
 }
 const begin = attempt(async extra => {
   $("#err").textContent = "";
@@ -171,6 +175,7 @@ async function show(id) {
 function began(f) {
   $("#title").textContent = f.meta.title;
   document.body.classList.toggle("solo", f.order.length === 1);
+  document.body.classList.toggle("worlds", f.meta.mode === "world");
   S.focus = f.order[0];
   for (const A of f.order) A.head.addEventListener("click", () => { S.focus = A; S.pick = null; S.dirty = true; });
 }
@@ -226,7 +231,7 @@ function step(d, big) {
   const f = S.film, A = S.focus;
   if (!f || !A) return;
   let t = f.last(A, f.cur), n = t ? t.n + d : 0;
-  while (A.ticks[n] && !(big ? MARK.has(A.ticks[n].k) : A.ticks[n].rec || A.ticks[n].k === "run" || A.ticks[n].k === "read")) n += d;
+  while (A.ticks[n] && !(big ? MARK.has(A.ticks[n].k) : A.ticks[n].rec || A.ticks[n].k === "run" || A.ticks[n].k === "read" || A.ticks[n].k === "world")) n += d;
   t = A.ticks[Math.max(0, Math.min(n, A.ticks.length - 1))];
   A.follow = true;
   go(t.i, { ghost: true });
@@ -234,7 +239,9 @@ function step(d, big) {
 
 // ---------------------------------------------------------------- drawing
 function draw() {
-  heads(); mind(); reel();
+  heads();
+  for (const A of S.film.order) if (A.frame) world(A);
+  mind(); reel();
   if (S.view !== "story") sheet();
 }
 function bar() {
@@ -267,6 +274,17 @@ function heads() {
       A.ml.textContent = m ? thoughts(A, m).slice(0, 5).map(w => w.w).join("  ") : "";
     }
   }
+}
+
+/** One step of a world model: its guess beside the truth, in the same ink. */
+function world(A) {
+  const t = S.film.page(A);
+  if (!t) return;
+  const e = t.ev, see = h("pre");
+  if (e.see !== undefined) [...e.see].forEach((c, n) => { const b = e.bits?.[n] ?? 0; see.append(h("span", "s" + (b < 0.3 ? 0 : b < 1 ? 1 : b < 2.5 ? 2 : b < 5 ? 3 : 4) + (c.trim() ? " solid" : b > 1 ? " gone" : ""), c)); });
+  A.frame.replaceChildren(
+    h("figure", "", h("figcaption", "", e.dream ? `dreams, step ${e.dream}` : "expects"), h("pre", "", e.expect ?? "")),
+    h("figure", e.dream ? "shut" : "", h("figcaption", "", e.dream ? "eyes closed" : "sees"), e.dream ? h("pre", "", (e.expect ?? "").replace(/[^\n]/g, " ")) : see));
 }
 
 /** Everything known about one instant of one agent. */
@@ -310,6 +328,7 @@ function mind() {
   const f = S.film, A = S.hover?.A || S.focus;
   if (!A) return;
   const src = S.hover || {};
+  if (A.steps) return worldMind(A);
   const m = src.tick || src.pick ? moment(A, src.tick, src.pick) : moment(A, f.last(A, f.cur), S.pick);
   S.moment = m; S.momentA = A;
   const info = f.models[A.model] || { layers: [] };
@@ -373,6 +392,13 @@ function mind() {
   $("#ctxbar").replaceChildren(seg(m.C.from, .35), seg(m.C.n - m.C.from, .65), seg(said, 1));
 }
 
+function worldMind(A) {
+  $("#mindtitle").textContent = "What probes read in its hidden state";
+  let t = S.film.page(A);
+  while (t && !t.ev.mind) { do t = A.ticks[t.n - 1]; while (t && t.k !== "world"); }
+  $("#words").replaceChildren(...(t?.ev.mind || []).map(([w, s]) => { const li = h("li", "", w); li.style.opacity = (0.3 + 0.7 * s).toFixed(2); return li; }));
+}
+
 // ---- the whole run as one strip
 let ink = "#fff", pap = "#000";
 function colours() { const c = getComputedStyle(document.body); ink = c.color; pap = c.backgroundColor; S.dirty = true; }
@@ -390,6 +416,7 @@ function reel() {
     for (const t of A.ticks) {
       const x = Math.floor(t.rt / end * (W - 2) / 2);
       if (t.rec) { sum[x] += t.bits; cnt[x]++; if (t.rec.mode !== "thinks") loud[x] = 1; }
+      else if (t.k === "world" && t.bits !== undefined) { sum[x] += t.bits / 4; cnt[x]++; loud[x] = 1; }
     }
     for (let x = 0; x < sum.length; x++) {
       if (!cnt[x]) continue;
@@ -414,6 +441,7 @@ function tipAt(x) {
   while (u && !u.rec && u.k !== "run") u = A.ticks[u.n - 1];
   let txt = "";
   if (u?.rec) txt = `${({ thinks: "thinks", says: "says" })[u.rec.mode] || "acts"}: ` + f.text(u.rec.C.said.slice(Math.max(0, u.rec.q - 14), u.rec.q + 6).map(r => r.id)).replace(/\s+/g, " ").trim();
+  else if (A.steps) txt = S.film.status({ ...A, now: f.last(A, i) });
   else if (u) txt = u.ev.start ? "runs: " + u.ev.cmd.slice(0, 100) : u.ev.code ? "it failed" : "the result is back";
   tip.textContent = `${secs(t.t / 1000)}  ${f.order.length > 1 ? A.name + " " : ""}${txt}`;
   tip.hidden = false;

@@ -281,12 +281,49 @@ class Run:
         return got or "(no answer)"
 
 
+class Watch:
+    """A run whose mind lives somewhere else: a world model that posts what it
+    expected and what it saw. See examples/ball.py for the whole contract."""
+
+    KEEP = ("expect", "see", "bits", "mind", "score", "dream")
+
+    def __init__(self, arena: "Arena", rid: str, meta: dict, log: Log):
+        self.arena, self.id, self.meta, self.log, self.token, self.steps = arena, rid, meta, log, secrets.token_urlsafe(18), 0
+        log.save_meta()
+        log.add("begin", task=meta["task"], mode="world", title=meta["title"], models=[],
+                actors=[{**a, "id": "a", "role": "solo"} for a in meta["actors"]])
+        self.copy = asyncio.create_task(arena.store.follow(log))
+
+    async def step(self, b: dict):
+        if not self.log.open:
+            raise ValueError("This run is over.")
+        if b.get("expect") or b.get("see"):
+            self.steps += 1
+            d = {k: b[k] for k in self.KEEP if b.get(k) is not None}
+            if len(json.dumps(d)) > 200_000:
+                raise ValueError("A step can be at most 200 kB.")
+            self.log.add("world", a="a", n=self.steps, **d)
+        if b.get("note"):
+            self.log.add("note", a="a", text=str(b["note"])[:2000])
+        if b.get("end"):
+            await self.end("done")
+
+    async def end(self, status):
+        self.meta |= {"status": status, "seconds": round(json.loads(self.log.lines[-1])["t"] / 1000)}
+        self.log.add("end", status=status)
+        self.log.close()
+        self.copy.cancel()
+        self.arena.watched.pop(self.id, None)
+        await self.arena.store.save(self.log)
+
+
 class Arena:
     def __init__(self, data: Path, engine: str, engine_key: str, store, window=32768, url="http://127.0.0.1:8800"):
         self.data, self.engine, self.store, self.window, self.url = data, engine, store, window, url
         self.engine_key = engine_key
         self.runs: dict[str, Run] = {}
         self.logs: dict[str, Log] = {}
+        self.watched: dict[str, Watch] = {}
         self.keys: dict[str, Actor] = {}
         self.models: list[dict] = []
         self.http: aiohttp.ClientSession | None = None
@@ -340,6 +377,15 @@ class Arena:
         run.start()
         return run
 
+    def watch(self, body: dict) -> Watch:
+        rid = time.strftime("%y%m%d-%H%M%S-", time.gmtime()) + secrets.token_hex(2)
+        title = str(body.get("title") or "A world model")[:90]
+        meta = {"id": rid, "title": title, "task": str(body.get("task") or title)[:4000], "mode": "world", "created": int(time.time()),
+                "actors": [{"model": str(body.get("model") or "world model")[:80], "harness": "world", "name": title}], "status": "running"}
+        w = Watch(self, rid, meta, Log(self.data / "runs" / rid, meta))
+        self.watched[rid], self.logs[rid] = w, w.log
+        return w
+
     async def log(self, rid: str) -> Log | None:
         if rid in self.logs:
             return self.logs[rid]
@@ -362,6 +408,8 @@ class Arena:
                 continue
             if m["id"] in self.runs:
                 m = self.runs[m["id"]].meta
+            elif m["id"] in self.watched:
+                m = self.watched[m["id"]].meta
             elif m.get("status") == "running":
                 m["status"] = "stopped"
             out.append({k: m.get(k) for k in ("id", "title", "mode", "created", "actors", "status", "score",

@@ -15,6 +15,7 @@ Kinds of line (k):
     h       a raw event from an outside harness, untouched
     file    a file changed
     ask / answer   one agent talking to another
+    world   one step of a world model: what it expected, what it saw
     deep    a deep read: what one vector says in sentences
     check   the hidden test after the work
     say     you said something more
