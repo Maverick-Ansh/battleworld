@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import threading
 from pathlib import Path
 
 
@@ -14,6 +15,7 @@ class Store:
     def __init__(self, data: Path, token: str | None):
         self.data, self.token = data, token or None
         self.repo, self.error, self.api = None, None, None
+        self.one = threading.Lock()  # one commit at a time
 
     async def open(self):
         if not self.token:
@@ -64,9 +66,10 @@ class Store:
     def _save(self, log):
         from huggingface_hub import CommitOperationAdd as Add
         rid = log.meta["id"]
-        self.api.create_commit(self.repo, repo_type="dataset", commit_message=log.meta["title"][:70], operations=[
-            Add(f"runs/{rid}/log.jsonl.gz", log.pack()),
-            Add(f"runs/{rid}/meta.json", json.dumps(log.meta, ensure_ascii=False).encode())])
+        with self.one:
+            self.api.create_commit(self.repo, repo_type="dataset", commit_message=log.meta["title"][:70], operations=[
+                Add(f"runs/{rid}/log.jsonl.gz", log.pack()),
+                Add(f"runs/{rid}/meta.json", json.dumps(log.meta, ensure_ascii=False).encode())])
 
     async def fetch(self, rid: str) -> bool:
         if not self.repo:
