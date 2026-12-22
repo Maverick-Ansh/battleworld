@@ -27,7 +27,7 @@ export class Film {
   constructor(cols, onseek) {
     this.cols = cols; this.onseek = onseek;
     this.voc = {}; this.ticks = []; this.actors = {}; this.order = [];
-    this.meta = null; this.rt = 0; this.lastT = 0; this.cur = -1; this.models = {};
+    this.meta = null; this.rt = 0; this.lastT = 0; this.cur = -1; this.models = {}; this.turns = [];
   }
 
   // ---- words
@@ -303,7 +303,9 @@ export class Film {
   // ---- people and other agents
   on_say(ev, tick) {
     (this.saidByYou = this.saidByYou || []).push(ev.text);
+    this.turns.push({ i: tick.i, status: "running" });
   }
+  on_end(ev, tick) { this.turns.push({ i: tick.i, status: ev.status }); }
   on_ask(ev, tick, A) {
     const B = this.actors[ev.to];
     if (B) B.asker = A.name;
@@ -368,6 +370,7 @@ export class Film {
     if (v) return [h("b", "", v.ok ? "passed" : "failed")];
     let q = t;
     while (q && ["file", "deep", "voc"].includes(q.k)) q = A.ticks[q.n - 1];
+    if (q?.k !== "done" && this.turns.findLast(x => x.i <= this.cur)?.status === "stopped") return "stopped";
     switch (q?.k) {
       case "ctx": case "read": return "reading";
       case "tok": return { thinks: "thinking", says: "talking", runs: "acting", fence: "acting" }[q.rec.mode];
