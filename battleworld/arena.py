@@ -198,6 +198,7 @@ class Run:
         self.log.save_meta()
         a = list(self.actors.values())
         who = who or (a[:1] if self.meta["mode"] == "team" else a)
+        copy = asyncio.create_task(self.arena.store.follow(self.log))
         try:
             await asyncio.gather(*(self._one(x, text) for x in who))
             self.meta["status"] = "done"
@@ -212,6 +213,7 @@ class Run:
         self.meta["tokens"] = sum(x.tokens for x in a)
         self.log.add("end", status=self.meta["status"], score=self.meta.get("score"))
         self.log.close()
+        copy.cancel()
         await self._late_reads()
         await self.arena.store.save(self.log)
 

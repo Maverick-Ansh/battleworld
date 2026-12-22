@@ -95,7 +95,7 @@ class Bare(Base):
         self.messages.append({"role": "user", "content": text})
         for _ in range(self.MAX_TURNS):
             got = await a.turn(self.messages, halt="fence",
-                               params={"temperature": 0.6, "top_p": 0.95, "top_k": 20, "max_tokens": 6000},
+                               params={"temperature": 0.6, "top_p": 0.95, "top_k": 20, "max_tokens": 3000},
                                dream={"after": "```bash", "open": OPEN, "close": CLOSE, "max": 48})
             p = parse("<think>" + got["raw"] if a.run.meta.get("thinking", True) else got["raw"])
             self.messages.append({"role": "assistant", "content": p["text"], "reasoning_content": p["think"]})

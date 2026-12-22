@@ -1,5 +1,6 @@
-"""Replays outlive the machine. Every finished run goes to a private dataset in
-your own Hugging Face account, and comes back when the next machine starts."""
+"""Replays outlive the machine. Every run goes to a private dataset in your own
+Hugging Face account, again and again while it is going, because rented machines
+vanish without saying goodbye. It comes back when the next machine starts."""
 
 from __future__ import annotations
 
@@ -42,6 +43,15 @@ class Store:
             if p.parent.name not in kept and meta.exists() and json.loads(meta.read_text())["status"] != "running":
                 from .log import Log
                 self._save(Log.load(p.parent))
+
+    async def follow(self, log, every=90):
+        """Keep the copy fresh while the run is still going."""
+        sent = 0
+        while True:
+            await asyncio.sleep(every)
+            if len(log.lines) > sent:
+                sent = len(log.lines)
+                await self.save(log)
 
     async def save(self, log):
         if self.repo:
