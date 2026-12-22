@@ -8,9 +8,9 @@ One page, one ink, three papers: black, white, sepia. The darkness of a word mea
 
 Open `BattleWorld.ipynb` in Colab with a GPU, or on Kaggle with two T4s and internet on, and run the two cells. The second one prints your link and the models stay up while the notebook does.
 
-The link is a small private Space in your own Hugging Face account. It holds nothing. The machine calls it and keeps the line open, so the address stays the same whichever machine is behind it. Only your account can open it, and it shuts itself if it is ever made public.
+The link goes through Gradio's share service, which Hugging Face runs. Anyone who has the whole link, key included, can use the page, so treat it like a password. It changes with every launch. Your replays do not.
 
-* `HF_TOKEN` in the notebook's secrets: replays are saved, while they happen, to a private dataset in your own Hugging Face account, and come back on the next machine. It also opens the link above, so it needs to be a write token.
+* `HF_TOKEN` in the notebook's secrets: replays are saved, while they happen, to a private dataset in your own Hugging Face account, and come back on the next machine. It needs to be a write token.
 * `GITHUB_TOKEN` in the notebook's secrets: only needed while this repository is private.
 
 | GPU | Models |
@@ -63,7 +63,6 @@ battleworld/reader.py   hidden vector to sentences
 battleworld/engine.py   one GPU thread for everybody: read, speak, dream
 battleworld/arena.py    runs, battles, teams
 battleworld/harness.py  Bare, DeepSeek Harness, Sakana Code
-battleworld/door.py     this machine's end of the link (door/ is the other end)
 battleworld/box.py      each agent is its own Linux user without your tokens
 battleworld/log.py      one line per thing that happened. The page is a function of (log, cursor)
 web/                    the page, no build step

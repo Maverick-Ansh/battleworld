@@ -74,7 +74,7 @@ def _stop(name):
         cmd = Path(f"/proc/{pid}/cmdline").read_text()
     except (OSError, ValueError):
         return
-    if {"arena": "battleworld.server", "tunnel": "cloudflared", "door": "battleworld.door"}.get(name, "battleworld.engine") in cmd:
+    if {"arena": "battleworld.server", "tunnel": "cloudflared"}.get(name, "battleworld.engine") in cmd:
         os.kill(pid, signal.SIGTERM)
         for _ in range(100):
             try:
@@ -92,7 +92,7 @@ def tail(name, n=12):
     return "\n".join(p.read_text(errors="replace").splitlines()[-n:]) if p.exists() else ""
 
 
-def launch(models: list[str] | None = None, window: int = 32768, hf_token: str | None = None, public: bool = False):
+def launch(models: list[str] | None = None, window: int = 32768, hf_token: str | None = None, public: bool = True):
     models = models or pick()
     keep = HERE / "data" / ".keys"
     keep.parent.mkdir(exist_ok=True)
@@ -114,8 +114,6 @@ def launch(models: list[str] | None = None, window: int = 32768, hf_token: str |
     _run("arena", [sys.executable, "-m", "battleworld.server", "--data", str(HERE / "data"), "--window", str(window),
                    "--engine", ",".join(f"http://127.0.0.1:{p}" for p in engines.values())],
          {**env, "BW_KEY": keys["ui"]})
-    if token:  # put the door up while the models load
-        _run("door", [sys.executable, "-u", "-m", "battleworld.door"], {**env, "BW_KEY": keys["ui"]})
     print("Replays will be kept in your Hugging Face account." if token else
           "No HF_TOKEN found, so replays stay on this machine only.")
     seen, up = set(), set()
@@ -131,49 +129,43 @@ def launch(models: list[str] | None = None, window: int = 32768, hf_token: str |
                 if x.startswith("engine ready"):
                     up.add(name)
         time.sleep(1)
-    return doors(keys["ui"], public or not token)
+    return doors(keys["ui"], public)
 
 
-def door(wait: float = 240) -> str | None:
-    """Your own private page on Hugging Face, once it is up and holding the line."""
-    end = time.time() + wait
-    while "door" in P and time.time() < end:
-        out = tail("door", 400)
-        page = re.search(r"door page (\S+)", out)
-        if page and out.splitlines()[-1].startswith("door open"):
-            return page.group(1)
-        if P["door"].poll() is not None:
-            print("The Hugging Face door did not open:", tail("door", 1)[:300])
-            return None
-        time.sleep(1)
-    return None
-
-
-def doors(key: str, public: bool = False) -> str:
-    """Print every way in. Colab can also show a port of its machine to the
-    person who owns the notebook, and to nobody else."""
-    page = door()
-    if page:
-        print(f"\nOpen BattleWorld\n  Yours alone, and the same link every time:\n  {page}\n")
-        return page
+def doors(key: str, public: bool = True) -> str:
+    """Print every way in. The page needs its key whichever way you come."""
     links = []
-    try:
+    if public:
+        url = share() or tunnel()
+        if url:
+            links.append(("Anywhere, for anyone who has this whole link", url))
+    try:  # Colab can also show a port of its machine to the notebook's owner, and to nobody else
         from google.colab.output import eval_js
-        links.append(("Only in this browser, while this notebook is open", eval_js("google.colab.kernel.proxyPort(8800, {cache: false})", timeout_sec=15)))
+        url = eval_js("google.colab.kernel.proxyPort(8800, {cache: false})", timeout_sec=15) if not links else None
+        if url:
+            links.append(("Only in this browser, while this notebook is open", url))
     except Exception:
         pass
-    if public:
-        url = tunnel(tries=1 if links else 4)
-        if url:
-            links.insert(0, ("Anywhere, for anyone who has this link", url))
-        elif links:
-            print("Cloudflare is not handing out public links right now, so here is the private one. Run doors() later to try again.")
     if not links:
+        print("No link could be made. Run doors() again in a minute.")
         links.append(("On this machine", "http://127.0.0.1:8800"))
     print("\nOpen BattleWorld")
     for what, url in links:
         print(f"  {what}:\n  {url.rstrip('/')}/?k={key}\n")
     return f"{links[0][1].rstrip('/')}/?k={key}"
+
+
+def share() -> str | None:
+    """A link through Gradio's share service, which Hugging Face runs."""
+    try:
+        from gradio import networking
+        for t in list(networking.CURRENT_TUNNELS):  # the one from last time
+            t.kill()
+        url = networking.setup_tunnel("127.0.0.1", 8800, secrets.token_urlsafe(32), None, None)
+        return url if urllib.request.urlopen(url, timeout=15).status == 200 else None
+    except Exception as e:
+        print("Gradio could not make a link:", str(e)[:160])
+        return None
 
 
 def _named(host: str) -> bool:
