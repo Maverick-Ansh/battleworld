@@ -177,6 +177,10 @@ class Engine:
 
     # ---------------------------------------------------------- the GPU thread
     def _loop(self):
+        with torch.inference_mode():  # one mode for the whole thread, so every cache can be written by every step
+            self._rounds()
+
+    def _rounds(self):
         while True:
             self.beat = time.time()
             busy = talking = False
@@ -310,8 +314,7 @@ class Engine:
                 return
         cache = m.assemble()
         t = time.time()
-        with torch.inference_mode():
-            x, taps = g.lean.step(torch.tensor([j.next for j in m.live], device=g.device), cache)
+        x, taps = g.lean.step(torch.tensor([j.next for j in m.live], device=g.device), cache)
         for j in m.live:
             if j.phase != "dream":
                 m.seqs[j.seq_id].ids.append(j.next)
