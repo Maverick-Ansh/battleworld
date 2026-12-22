@@ -92,7 +92,7 @@ class Lean:
                 cache.conv[i] = c
                 mix = F.silu((c * p["conv"]).sum(-1))
                 q, k, v = mix.split(p["split"], -1)
-                q, k, v = q.view(B, -1, Kd).float(), k.view(B, -1, Kd).float(), v.view(B * H, 1, Vd).float()
+                q, k, v = q.view(B, -1, Kd).float(), k.view(B, -1, Kd).float(), v.reshape(B * H, 1, Vd).float()
                 q = q * torch.rsqrt((q * q).sum(-1, keepdim=True) + 1e-6) * Kd ** -0.5
                 k = k * torch.rsqrt((k * k).sum(-1, keepdim=True) + 1e-6)
                 if p["Hk"] != H:
