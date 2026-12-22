@@ -150,9 +150,9 @@ h3 button { font-size: 12px; margin-left: auto; text-decoration: underline; text
 }
 
 /* ---- a world model */
-.world { display: flex; flex-wrap: wrap; gap: 28px; padding: 16px 28px 22px; }
+.world { display: flex; flex-wrap: wrap; gap: clamp(12px, 3cqw, 28px); padding: 16px clamp(20px, 3.3cqw, 28px) 22px; }
 .world figcaption { font-size: 12px; color: var(--i55); margin-bottom: 8px; }
-.world pre { font: 20px/1.05 Mono, monospace; border: 1px solid var(--i30); padding: 6px 8px; }
+.world pre { font: clamp(10px, 2.9cqw, 20px)/1.05 Mono, monospace; border: 1px solid var(--i30); padding: 6px 8px; }
 .world .shut pre { background: var(--i08); }
 .world .solid { font-weight: 700; } .world .gone { background: var(--i16); }
 .worlds #views, .worlds #say, .worlds #mind section:not(:first-child) { display: none; }
