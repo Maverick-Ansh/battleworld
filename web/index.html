@@ -1,1 +1,82 @@
-<!doctype html><title>BattleWorld</title>soon
+<!doctype html>
+<html lang="en" data-paper="black">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BattleWorld</title>
+<link rel="preload" href="/assets/iAWriterQuattroS-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.dataset.paper = localStorage.paper || "black"</script>
+</head>
+<body>
+<nav id="side" aria-label="Runs">
+  <div class="top"><h1>BattleWorld</h1><button id="new">New</button></div>
+  <div id="runs"></div>
+  <div class="foot">
+    <div id="papers" role="group" aria-label="Paper">
+      <button data-p="black">Black</button><button data-p="white">White</button><button data-p="sepia">Sepia</button>
+    </div>
+    <p id="where"></p>
+  </div>
+</nav>
+
+<main id="stage">
+  <section id="ask" hidden>
+    <form id="form">
+      <textarea id="task" rows="1" placeholder="What should they do?" aria-label="Task"></textarea>
+      <div id="modes" role="radiogroup" aria-label="Mode">
+        <button type="button" role="radio" data-m="alone">Alone</button>
+        <button type="button" role="radio" data-m="battle">Battle</button>
+        <button type="button" role="radio" data-m="team">Team</button>
+        <span id="modehint"></span>
+      </div>
+      <div id="roster"></div>
+      <div id="opts">
+        <label><input type="checkbox" id="thinking" checked> Think before acting</label>
+        <label><input type="checkbox" id="dream" checked> Imagine each result first</label>
+        <label class="grow"><input type="checkbox" id="hascheck"> Check the work with a command</label>
+        <input id="check" hidden placeholder="python3 -c &quot;from life import step; ...&quot;" aria-label="Check command" spellcheck="false">
+      </div>
+      <div id="go"><button class="main" type="submit">Begin</button><span id="err" role="alert"></span></div>
+    </form>
+    <div id="ready"><h2>Or start with one of these. Each has a hidden check.</h2><div></div></div>
+  </section>
+
+  <section id="film" hidden>
+    <header id="head">
+      <button id="menu" aria-label="Show runs">Runs</button>
+      <h2 id="title"></h2>
+      <div id="views" role="tablist">
+        <button role="tab" data-v="story">Story</button>
+        <button role="tab" data-v="context">Context</button>
+        <button role="tab" data-v="wire">Wire</button>
+        <button role="tab" data-v="files">Files</button>
+      </div>
+    </header>
+    <div id="body">
+      <div id="cols"></div>
+      <div id="sheet" hidden></div>
+    </div>
+    <form id="say" hidden><input id="saytext" placeholder="Say something more" aria-label="Say something more" autocomplete="off"><button>Send</button></form>
+  </section>
+</main>
+
+<aside id="mind" aria-label="What is on its mind" hidden>
+  <section><h3 id="mindtitle">On its mind</h3><ol id="words"></ol></section>
+  <section><h3>Layer by layer <span id="lenskind"></span></h3><div id="layers"></div></section>
+  <section><h3>What it could have said</h3><div id="alts"></div></section>
+  <section id="deepbox"><h3>In sentences <button id="deepgo">Read this moment</button></h3><div id="deep"></div></section>
+  <section id="ctxbox"><h3 id="ctxline"></h3><div id="ctxbar"></div></section>
+</aside>
+
+<footer id="time" hidden>
+  <button id="play" aria-label="Play">Play</button>
+  <div id="reel" role="slider" tabindex="0" aria-label="Position in the run" aria-valuemin="0"><canvas></canvas><output id="tip" hidden></output></div>
+  <button id="speed" aria-label="Speed">1x</button>
+  <button id="live">Live</button>
+  <button id="stop">Stop</button>
+</footer>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

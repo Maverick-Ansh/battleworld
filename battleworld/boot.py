@@ -97,12 +97,28 @@ def launch(models: list[str] | None = None, window: int = 32768, hf_token: str |
     return link
 
 
+def _named(host: str) -> bool:
+    """Does the world know this name yet? Asked over HTTPS, so a too-early "no"
+    is not remembered by this machine's own resolver."""
+    try:
+        req = urllib.request.Request(f"https://cloudflare-dns.com/dns-query?name={host}&type=A",
+                                     headers={"accept": "application/dns-json"})
+        return bool(json.load(urllib.request.urlopen(req, timeout=5)).get("Answer"))
+    except Exception:
+        return False
+
+
 def tunnel() -> str:
+    """A public link through Cloudflare. Free tunnels sometimes get a name that
+    is never published, so the link is only handed over once it resolves."""
     exe = "/opt/bw/bin/cloudflared"
-    _run("tunnel", [exe, "tunnel", "--url", "http://127.0.0.1:8800", "--no-autoupdate"], dict(os.environ))
-    for _ in range(60):
-        m = re.search(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com", tail("tunnel", 200))
-        if m:
-            return m.group(0)
-        time.sleep(1)
-    raise SystemExit("No public link after a minute:\n" + tail("tunnel"))
+    for _ in range(4):
+        _run("tunnel", [exe, "tunnel", "--url", "http://127.0.0.1:8800", "--no-autoupdate"], dict(os.environ))
+        url, end = None, time.time() + 40
+        while time.time() < end:
+            m = re.search(r"https://(?!api\.)([a-z0-9-]+\.trycloudflare\.com)", tail("tunnel", 200))
+            if m and _named(m.group(1)):
+                return m.group(0)
+            time.sleep(2)
+        print("That link never went live, asking for another.")
+    raise SystemExit("Cloudflare gave no working link:\n" + tail("tunnel"))
