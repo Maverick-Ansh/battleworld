@@ -44,9 +44,11 @@ Look before you change things, and test what you made. When the task is finished
 
 TEAM = """
 
-You lead a small team that shares this folder. To hand someone a job, run:
+You lead a small team that shares this folder. To hand someone a job, run ask in your shell, like any other command:
 
+```bash
 ask NAME "what you want, with everything they need to know"
+```
 
 It waits and prints their answer. They cannot see your conversation. To run two at once: ask A "..." & ask B "..." & wait
 Your team: {team}"""
