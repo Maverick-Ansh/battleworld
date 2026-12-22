@@ -129,6 +129,7 @@ h3 button { font-size: 12px; margin-left: auto; text-decoration: underline; text
 .line b { color: var(--ink); font-weight: 400; }
 .you .t { font-weight: 700; }
 .bad .t { color: var(--ink); }
+.side { margin-left: 32px; opacity: .72; }
 .meta { grid-column: 2; font-size: 12px; color: var(--i55); padding-left: 15px; }
 .meta b { color: var(--ink); }
 

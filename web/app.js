@@ -288,11 +288,10 @@ function moment(A, tick, pick) {
     return moment(A, null, { C, pos, id: C.ids[pos], bits: C.bits[pos] });
   }
   const rec = t.rec, rows = [], near = [];
-  for (let n = rec.n; n > rec.n - 24 && n >= 0; n--) {
-    const r = A.said[n];
-    if (r.C !== rec.C) break;
-    if (r.ev.lens) rows.push({ ids: r.ev.lens, conf: r.ev.conf, age: rec.n - n });
-    if (rec.n - n < 14) near.push(r.id);
+  for (let q = rec.q; q > rec.q - 24 && q >= 0; q--) {
+    const r = rec.C.said[q];
+    if (r.ev.lens) rows.push({ ids: r.ev.lens, conf: r.ev.conf, age: rec.q - q });
+    if (rec.q - q < 14) near.push(r.id);
   }
   return { rec, C: rec.C, pos: rec.pos, id: rec.id, bits: rec.bits, rows, near, n: rec.n };
 }
@@ -414,7 +413,7 @@ function tipAt(x) {
   let A = t.A || S.focus, u = f.last(A, i);
   while (u && !u.rec && u.k !== "run") u = A.ticks[u.n - 1];
   let txt = "";
-  if (u?.rec) txt = `${({ thinks: "thinks", says: "says" })[u.rec.mode] || "acts"}: ` + f.text(A.said.slice(Math.max(0, u.rec.n - 14), u.rec.n + 6).map(r => r.id)).replace(/\s+/g, " ").trim();
+  if (u?.rec) txt = `${({ thinks: "thinks", says: "says" })[u.rec.mode] || "acts"}: ` + f.text(u.rec.C.said.slice(Math.max(0, u.rec.q - 14), u.rec.q + 6).map(r => r.id)).replace(/\s+/g, " ").trim();
   else if (u) txt = u.ev.start ? "runs: " + u.ev.cmd.slice(0, 100) : u.ev.code ? "it failed" : "the result is back";
   tip.textContent = `${secs(t.t / 1000)}  ${f.order.length > 1 ? A.name + " " : ""}${txt}`;
   tip.hidden = false;
@@ -437,8 +436,7 @@ function sheet() {
     while (t && !t.rec && t.k !== "ctx" && t.k !== "read") t = A.ticks[t.n - 1];
     const C = t && (t.rec ? t.rec.C : A.calls[t.ev.c]);
     if (!C) { box.replaceChildren(h("p", "lead", "It has not been shown anything yet.")); return; }
-    const said = t.rec ? t.rec.pos - C.n + 1 : 0;
-    const start = t.rec ? t.rec.n - said + 1 : 0;
+    const said = t.rec ? t.rec.q + 1 : 0;
     const key = `c${A.id}${C.c}`;
     if (S.sheetKey !== key) {
       S.sheetKey = key;
@@ -458,7 +456,7 @@ function sheet() {
       S.tailSpan = h("span"); box.lastElementChild.lastElementChild.append(S.tailSpan);
       requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
     }
-    S.tailSpan.textContent = f.text(A.said.slice(start, start + said).map(r => r.id));
+    S.tailSpan.textContent = f.text(C.said.slice(0, said).map(r => r.id));
   } else if (S.view === "wire") {
     const key = "w" + A.id;
     if (S.sheetKey !== key) {

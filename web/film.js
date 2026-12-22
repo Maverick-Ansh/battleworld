@@ -62,7 +62,7 @@ export class Film {
     this.meta = ev;
     for (const m of ev.models || []) this.models[m.id] = m;
     for (const c of ev.actors) {
-      const A = { ...c, ticks: [], calls: {}, ctx: [], said: [], reads: [], files: [], wire: [], block: null, mode: "says", saidAt: new Map() };
+      const A = { ...c, ticks: [], calls: {}, talks: [], T: null, said: [], reads: [], files: [], wire: [], saidAt: new Map() };
       const st = h("span", "st"), ml = h("div", "ml"), scroll = h("div", "scroll");
       const head = h("header", "", h("b", "nm", c.name), h("span", "", `${short(c.model)} on ${ROLE[c.harness] || c.harness}`), st, ml);
       A.col = h("section", "col", head, scroll);
@@ -79,15 +79,17 @@ export class Film {
 
   // ---- blocks
   open(A, tick, verb, cls = verb) {
-    const t = h("div", "t"), b = h("div", "b " + cls, h("div", "v", verb), t);
+    const t = h("div", "t"), b = h("div", `b ${cls}${A.T?.side ? " side" : ""}`, h("div", "v", verb), t);
     A.scroll.append(b);
     tick.els.push(b);
-    return A.block = { b, t, verb, cls, n: 0, tick };
+    const bl = { b, t, verb, cls, n: 0, tick };
+    if (A.T) A.T.block = bl;
+    return bl;
   }
   line(A, tick, verb, ...kids) {
     const bl = this.open(A, tick, verb, "line");
     bl.t.append(...kids);
-    A.block = null;
+    if (A.T) A.T.block = null;
     return bl;
   }
   token(bl, id, tick, rec, lv, extra = "") {
@@ -124,15 +126,18 @@ export class Film {
 
   // ---- the harness hands over a conversation
   on_ctx(ev, tick, A) {
-    const before = A.ctx.length ? A.ctx.concat(A.saidIds || []) : [];
+    // a harness may hold several conversations with the same model; each has its own memory and its own place on the page
+    const T = A.talks[ev.side || 0] ||= { side: ev.side || 0, ctx: [], said: [], turns: 0, block: null, mode: "says" };
+    const before = T.ctx.concat(T.said);
     const ids = before.slice(0, ev.same).concat(ev.ids);
     const lost = before.length - ev.same;
-    A.ctx = ids; A.saidIds = [];
-    const C = A.calls[ev.c] = { c: ev.c, ids, from: ev.same, tick, bits: {}, lens: {}, reads: [], start: A.said.length - 1, n: ids.length, turn: Object.keys(A.calls).length + 1 };
-    A.call = C;
+    T.ctx = ids; T.said = []; T.turns++;
+    const C = A.calls[ev.c] = { c: ev.c, T, ids, from: ev.same, tick, bits: {}, lens: {}, reads: [], said: [], start: A.said.length - 1, n: ids.length, turn: Object.keys(A.calls).length + 1 };
+    A.T = T;
+    if (T.side && T.turns === 1) this.line(A, tick, "harness", "asks the same model something else on the side");
     A.wire.push({ tick, who: "to model", text: `turn ${C.turn}: ${ev.msgs} messages, ${num(ev.n)} tokens (${num(ev.kept)} already in memory)` +
       (ev.tools?.length ? `, tools: ${ev.tools.join(", ")}` : ", no tools") + Object.entries(ev.params || {}).map(([k, v]) => `, ${k} ${v}`).join("") });
-    if (C.turn > 1 && lost > 12) {
+    if (T.turns > 1 && lost > 12) {
       this.line(A, tick, "harness", `rewrote ${num(lost)} tokens of the history before handing it back`);
     }
     // cut the new part into who said what
@@ -155,8 +160,8 @@ export class Film {
       i++;
     }
     const tail = ids.slice(-12).map(x => this.word(x)).join("");
-    A.mode = tail.lastIndexOf("<think>") > tail.lastIndexOf("</think>") ? "thinks" : "says";
-    A.block = null;
+    T.mode = tail.lastIndexOf("<think>") > tail.lastIndexOf("</think>") ? "thinks" : "says";
+    T.block = null;
     for (const s of segs) {
       const txt = this.text(s.ids).trim();
       if (!txt) continue;
@@ -181,9 +186,8 @@ export class Film {
       while (spans.length && !spans.at(-1).el.textContent.trim() && spans.length > 1) spans.pop().el.textContent = "";
       C.blocks.push({ bl, spans, a: s.a + ev.same, b: s.a + ev.same + s.ids.length });
       this.fold(bl, verb === "you" ? 900 : 260);
-      A.lastRun = null;
     }
-    A.block = null;
+    T.block = null;
   }
   isYou(A, txt) {
     const all = [this.meta.task, ...(this.saidByYou || [])];
@@ -209,55 +213,57 @@ export class Film {
 
   // ---- the model says one token
   on_tok(ev, tick, A) {
-    const w = this.word(ev.id), C = A.calls[ev.c];
+    const w = this.word(ev.id), C = A.calls[ev.c], T = A.T = C.T;
     const bits = -Math.log2(Math.max(ev.p, 1e-6));
     tick.bits = bits;
-    const rec = { said: true, id: ev.id, ev, pos: C.n + (A.saidIds.length), C, bits, n: A.said.length, mode: A.mode };
+    const rec = { said: true, id: ev.id, ev, pos: C.n + C.said.length, q: C.said.length, C, bits, n: A.said.length, mode: T.mode };
     tick.rec = rec; rec.tick = tick;
-    A.saidIds.push(ev.id); A.said.push(rec);
+    T.said.push(ev.id); C.said.push(rec); A.said.push(rec);
     const key = norm(w);
     if (key) { if (!A.saidAt.has(key)) A.saidAt.set(key, []); A.saidAt.get(key).push(rec.n); }
-    if (w === "<|im_end|>" || w === "<|endoftext|>") { A.block = null; return; }
-    if (w === "<think>") { A.mode = "thinks"; return; }
-    if (w === "</think>") { A.mode = "says"; A.block = null; return; }
-    if (w === "<tool_call>") { this.open(A, tick, "runs"); A.mode = "runs"; return; }
-    if (w === "</tool_call>") { A.mode = "says"; A.block = null; return; }
+    if (w === "<|im_end|>" || w === "<|endoftext|>") { T.block = null; return; }
+    if (w === "<think>") { T.mode = "thinks"; return; }
+    if (w === "</think>") { T.mode = "says"; T.block = null; return; }
+    if (w === "<tool_call>") { this.open(A, tick, "runs"); T.mode = "runs"; return; }
+    if (w === "</tool_call>") { T.mode = "says"; T.block = null; return; }
     // the bare harness acts through a fenced block
-    if (A.harness === "bare" && A.mode === "says" && /^\s*```/.test(w)) { this.open(A, tick, "runs"); A.mode = "fence"; A.lang = ""; return; }
-    if (A.mode === "fence") {
-      if (A.lang !== null) {
-        if (!w.includes("\n")) { A.lang += w; return; }
-        const code = A.lang.trim(); A.lang = null;
-        if (code && !/^(bash|sh|shell)$/.test(code)) { A.block.b.className = "b says code"; A.block.b.firstChild.textContent = "says"; }
+    if (A.harness === "bare" && T.mode === "says" && /^\s*```/.test(w)) { this.open(A, tick, "runs"); T.mode = "fence"; T.lang = ""; return; }
+    if (T.mode === "fence") {
+      if (T.lang !== null) {
+        if (!w.includes("\n")) { T.lang += w; return; }
+        const code = T.lang.trim(); T.lang = null;
+        if (code && !/^(bash|sh|shell)$/.test(code)) { T.block.b.className = "b says code"; T.block.b.firstChild.textContent = "says"; }
         return;
       }
-      if (w.includes("```")) { A.mode = "says"; A.block = null; return; }
+      if (w.includes("```")) { T.mode = "says"; T.block = null; return; }
     }
-    if (!A.block || (A.block.verb !== A.mode && A.mode !== "fence")) {
+    if (!T.block || (T.block.verb !== T.mode && T.mode !== "fence")) {
       if (!w.trim()) return;
-      this.open(A, tick, A.mode === "fence" ? "runs" : A.mode);
+      this.open(A, tick, T.mode === "fence" ? "runs" : T.mode);
     }
     let extra = "";
-    if (A.mode === "runs") { // the tool call's own markup, kept but pale
-      if (/^\s*<\/?(function|parameter)/.test(w) || w.trim() === "</" || w.trim() === "<") A.tag = true;
-      if (A.tag) extra = " mk";
-      if (w.includes(">")) A.tag = false;
+    if (T.mode === "runs") { // the tool call's own markup, kept but pale
+      if (/^\s*<\/?(function|parameter)/.test(w) || w.trim() === "</" || w.trim() === "<") T.tag = true;
+      if (T.tag) extra = " mk";
+      if (w.includes(">")) T.tag = false;
     }
-    this.token(A.block, ev.id, tick, rec, level(bits, SAID), extra);
+    this.token(T.block, ev.id, tick, rec, level(bits, SAID), extra);
   }
   on_stop(ev, tick, A) {
+    A.T = A.calls[ev.c].T;
     A.wire.push({ tick, who: "from model", text: `${num(ev.n)} tokens in ${secs(ev.s)}` + (ev.why === "length" ? ", cut off at the limit" : "") });
     if (ev.why === "length") this.line(A, tick, "harness", "cut it off: the turn hit its token limit");
-    A.block = null;
+    A.T.block = null;
   }
 
   // ---- what it thinks the world will answer, before the world does
-  on_dream0(ev, tick, A) { this.open(A, tick, "expects"); A.block.t.append(h("span", "none", "nothing back")); }
+  on_dream0(ev, tick, A) { A.T = A.calls[ev.c].T; this.open(A, tick, "expects").t.append(h("span", "none", "nothing back")); }
   on_dream(ev, tick, A) {
     const w = this.word(ev.id);
     if (w === "</tool_response>" || w[0] === "<" && w[1] === "|") return;
-    if (!A.block || A.block.verb !== "expects") return;
-    const s = this.token(A.block, ev.id, tick, { dream: true, id: ev.id, p: ev.p }, 0);
+    const T = A.T = A.calls[ev.c].T;
+    if (T.block?.verb !== "expects") return;
+    const s = this.token(T.block, ev.id, tick, { dream: true, id: ev.id, p: ev.p }, 0);
     s.className = ""; delete s.dataset.k;
   }
 
@@ -269,7 +275,7 @@ export class Film {
     A.scroll.append(m); tick.els.push(m);
     tick.fail = !ok;
     A.wire.push({ tick, who: "result", text: `exit ${ev.code}, ${secs(ev.ms / 1000)}\n${ev.out}` });
-    A.block = null;
+    if (A.T) A.T.block = null;
   }
   on_h(ev, tick, A) {
     const e = ev.ev;
@@ -304,7 +310,7 @@ export class Film {
     b.b.classList.toggle("bad", !ev.ok);
     tick.fail = !ev.ok;
   }
-  on_done(ev, tick, A) { A.wire.push({ tick, who: "done", text: `${ev.state} after ${secs(ev.s)}, ${num(ev.tokens)} tokens in ${ev.calls} turns` }); A.block = null; }
+  on_done(ev, tick, A) { A.wire.push({ tick, who: "done", text: `${ev.state} after ${secs(ev.s)}, ${num(ev.tokens)} tokens in ${ev.calls} turns` }); if (A.T) A.T.block = null; }
   on_deep(ev, tick, A) { (A.deep = A.deep || []).push(ev); }
   on_crown(ev) { this.crown = ev.a; }
 

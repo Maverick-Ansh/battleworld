@@ -92,6 +92,8 @@ class Job:
         self.dream = body.get("dream")
         self.halt = body.get("halt") == "fence"  # the bare harness wants one bash block, then silence
         self.cancel = threading.Event()
+        self.ids: list[int] | None = None
+        self.thread = 0
         self.out: list[int] = []
         self.next = None
         self.phase = "wait"
@@ -114,6 +116,19 @@ class Model:
         self.reads: collections.deque = collections.deque()
         self.reading = None
         self.rate = 0.0
+
+    def thread(self, seq: str, ids: list[int]) -> tuple[str, int]:
+        """Harnesses hold side conversations (a title, a summary) under the same
+        key. A request that shares little with what was said before is a new one,
+        and must not push the main conversation out of memory."""
+        n = 0
+        while (sid := f"{seq}#{n}") in self.seqs:
+            old = self.seqs[sid].ids
+            same = next((i for i, (a, b) in enumerate(zip(old, ids)) if a != b), min(len(old), len(ids)))
+            if same >= 0.5 * min(len(old), len(ids)):
+                return sid, n
+            n += 1
+        return sid, n
 
     # -- who shares the next forward pass
     def assemble(self) -> Cache:
@@ -211,6 +226,20 @@ class Engine:
                     if not any(m.waiting or m.live or m.reads or m.reading for m in self.models.values()):
                         self.cv.wait(timeout=1.0)
 
+    def _room(self, want=1.5e9):
+        """Forget the conversations nobody has touched for longest, before the GPU
+        is full. If one comes back it is simply read again."""
+        def free():
+            return torch.cuda.mem_get_info()[0] + torch.cuda.memory_reserved() - torch.cuda.memory_allocated()
+        if free() > want:
+            return
+        busy = {(id(m), j.seq_id) for m in self.models.values() for j in [*m.live, *m.waiting]}
+        idle = sorted((s.used, id(m), sid, m) for m in self.models.values() for sid, s in m.seqs.items() if (id(m), sid) not in busy)
+        for _, _, sid, m in idle:
+            m.seqs.pop(sid)
+            if free() > want:
+                return
+
     def _fail(self, m: Model, e: Exception):
         jobs = m.live + list(m.waiting)[:1]
         for j in jobs:
@@ -228,19 +257,22 @@ class Engine:
     # -- the model reads
     def _prefill(self, m: Model):
         j = m.waiting[0]
+        g = m.g
+        if j.phase == "wait" and j.ids is None and not j.cancel.is_set():
+            j.ids = g.encode(j.b.get("text") or g.render(j.b["messages"], j.b.get("tools"), j.b.get("thinking", True)))
+        if j.phase == "wait" and j.ids:
+            j.seq_id, j.thread = m.thread(j.b["seq"], j.ids)
         if any(k.seq_id == j.seq_id for k in m.live):
             if len(m.waiting) > 1:
                 m.waiting.rotate(-1)
             return  # same conversation is still finishing (or dreaming)
-        g = m.g
         if j.cancel.is_set():
             m.waiting.popleft()
             j.send({"k": "stop", "why": "cancel", "n": 0})
             j.send(None)
             return
         if j.phase == "wait":
-            text = j.b.get("text") or g.render(j.b["messages"], j.b.get("tools"), j.b.get("thinking", True))
-            ids = g.encode(text)
+            ids = j.ids
             limit = int(j.b.get("window") or 32768)
             if len(ids) >= limit - 16:
                 m.waiting.popleft()
@@ -248,14 +280,15 @@ class Engine:
                 j.send(None)
                 return
             j.max_new = min(j.max_new, limit - len(ids) - 8)
+            self._room()
             s = m.seqs.setdefault(j.seq_id, Seq())
             same, keep = s.rewind(ids)
-            j.ids, j.at, j.phase = ids, keep, "read"
+            j.at, j.phase = keep, "read"
             # the turn that is about to be written starts at the last <|im_start|>
             j.turn = len(ids) - 1 - ids[::-1].index(g.im_start) if g.im_start in ids else len(ids)
             j.prev_logits = None
             j.vec = {}
-            j.send({"k": "ctx", "n": len(ids), "same": same, "kept": keep, "ids": ids[same:]})
+            j.send({"k": "ctx", "n": len(ids), "same": same, "kept": keep, "side": j.thread, "ids": ids[same:]})
         s = m.seqs[j.seq_id]
         s.used = time.time()
         a = j.at
