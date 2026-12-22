@@ -8,13 +8,16 @@ One page, one ink, three papers: black, white, sepia. The darkness of a word mea
 
 Open `BattleWorld.ipynb` in Colab with a GPU, or on Kaggle with two T4s and internet on, and run the two cells. The second one prints your link and the models stay up while the notebook does.
 
-* `HF_TOKEN` in the notebook's secrets: replays are saved, while they happen, to a private dataset in your own Hugging Face account, and come back on the next machine.
+The link is a small private Space in your own Hugging Face account. It holds nothing. The machine calls it and keeps the line open, so the address stays the same whichever machine is behind it. Only your account can open it, and it shuts itself if it is ever made public.
+
+* `HF_TOKEN` in the notebook's secrets: replays are saved, while they happen, to a private dataset in your own Hugging Face account, and come back on the next machine. It also opens the link above, so it needs to be a write token.
 * `GITHUB_TOKEN` in the notebook's secrets: only needed while this repository is private.
 
 | GPU | Models |
 |---|---|
 | L4, 24 GB | Qwen3.5-9B (4-bit) and Qwen3.5-4B |
 | A100, 40 GB | Qwen3.5-9B, 4B and 2B |
+| Two T4s (Kaggle) | Qwen3.5-9B (4-bit) on one, Qwen3.5-4B on the other |
 | T4, 16 GB | Qwen3.5-4B and 2B |
 
 Or choose yourself: `launch(["Qwen/Qwen3.5-9B:nf4"])`.
@@ -31,7 +34,7 @@ The strip at the bottom is the whole run. Tall ink is surprise, a full stroke is
 
 ## How it reads a mind
 
-* **Word by word.** The [Jacobian lens](https://transformer-circuits.pub/) (Gurnee et al., Anthropic, 2026) carries a middle layer's state to the output layer with the average Jacobian and reads off words. The matrices are the public ones in [`neuronpedia/jacobian-lens`](https://huggingface.co/neuronpedia/jacobian-lens).
+* **Word by word.** The [Jacobian lens](https://arxiv.org/abs/2607.15495) (Gurnee et al., Anthropic, 2026) carries a middle layer's state to the output layer with the average Jacobian and reads off words. The matrices are the public ones in [`neuronpedia/jacobian-lens`](https://huggingface.co/neuronpedia/jacobian-lens).
 * **In sentences.** A natural language autoencoder (Fraser-Taliente et al., Anthropic, 2026) turns one hidden vector into a description. For Qwen3.5-9B we use the community fit [`therem/qwen3.5-9b-nla-L21-av-rl`](https://huggingface.co/therem/qwen3.5-9b-nla-L21-av-rl). Its own card warns that part of what it writes comes from recent words in the text, so read it as a hint. The 4B has no reader that works, and the page says so.
 * **What it expects.** After the model acts, and before the result exists, the engine lets it write the result itself, then rewinds. This never touches the run.
 
@@ -60,6 +63,7 @@ battleworld/reader.py   hidden vector to sentences
 battleworld/engine.py   one GPU thread for everybody: read, speak, dream
 battleworld/arena.py    runs, battles, teams
 battleworld/harness.py  Bare, DeepSeek Harness, Sakana Code
+battleworld/door.py     this machine's end of the link (door/ is the other end)
 battleworld/box.py      each agent is its own Linux user without your tokens
 battleworld/log.py      one line per thing that happened. The page is a function of (log, cursor)
 web/                    the page, no build step
