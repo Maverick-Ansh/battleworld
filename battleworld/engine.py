@@ -149,6 +149,9 @@ class Engine:
             except Exception as e:
                 print(f"  no deep reader for {name}: {e}", flush=True)
         self.models[name] = Model(g, reader)
+        c = Cache(1, 1100)  # the first long read compiles GPU kernels; do it now, not in front of an audience
+        for n in (1, 40, CHUNK):
+            g.run(torch.full((1, n), 11, device=g.device), c)
         return g
 
     def info(self):
@@ -307,7 +310,8 @@ class Engine:
                 return
         cache = m.assemble()
         t = time.time()
-        x, taps = g.run(torch.tensor([[j.next] for j in m.live], device=g.device), cache)
+        with torch.inference_mode():
+            x, taps = g.lean.step(torch.tensor([j.next for j in m.live], device=g.device), cache)
         for j in m.live:
             if j.phase != "dream":
                 m.seqs[j.seq_id].ids.append(j.next)

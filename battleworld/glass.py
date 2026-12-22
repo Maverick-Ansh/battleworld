@@ -23,6 +23,8 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
+from .lean import Lean
+
 LENS_REPO = "neuronpedia/jacobian-lens"
 KERNEL = 4  # width of the short convolution in front of every DeltaNet layer
 
@@ -206,7 +208,7 @@ class Glass:
         self.im_end = t.convert_tokens_to_ids("<|im_end|>")
         self.think_end = t.convert_tokens_to_ids("</think>")
         self.stops = {self.im_end, t.convert_tokens_to_ids("<|endoftext|>")}
-        self.reader = None  # an NLA or an oracle, see reader.py
+        self.lean = Lean(self)
 
     # -- one forward pass, by hand, so every layer's output passes through here
     @torch.inference_mode()
