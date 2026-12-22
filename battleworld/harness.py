@@ -205,29 +205,31 @@ class DeepSeek(Outside):
 
 
 class Sakana(Outside):
-    session = None
     final = ""
+
+    def __init__(self, actor):
+        super().__init__(actor)
+        self.past = []
 
     async def work(self, text: str) -> str:
         a = self.a
+        asked = text
         env = {"SAKANA_BASE_URL": a.run.arena.url + "/v1", "SAKANA_API_KEY": a.key, "SAKANA_MODEL": a.model}
-        args = ["sakana", "exec"]
-        flags = ["--yolo", "--no-web-search", "--json", "-C", str(a.box.dir)]
-        if self.session:
-            args += ["resume", self.session]
-        else:
-            text += team_note(a)
+        args = ["sakana", "exec", "--yolo", "--no-web-search", "--json", "-C", str(a.box.dir)]
+        if self.past:
+            a.log("note", text="Sakana Code only reopens a session in its own terminal, so this is a new one that is told what was said before.")
+            text = "\n\n".join(f"Earlier, in this same folder, you were asked:\n{q}\n\nYou did it and answered:\n{r}" for q, r in self.past[-4:]) + f"\n\nNow:\n{text}"
+        text += team_note(a)
         self.final = ""
-        await self.launch(args + flags + [text], env)
+        await self.launch(args + ["--", text], env)
+        self.past.append((asked, self.final[:3000]))
         return self.final
 
     def event(self, ev):
         super().event(ev)
         t = ev.get("type") or ""
         item = ev.get("item") or {}
-        if t == "thread.started":
-            self.session = ev.get("thread_id")
-        elif t == "item.completed" and item.get("type") in ("agent_message", "assistant_message"):
+        if t == "item.completed" and item.get("type") in ("agent_message", "assistant_message"):
             self.final = item.get("text") or self.final
         elif t == "item.completed":
             self.a.files()
