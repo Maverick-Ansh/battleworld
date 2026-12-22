@@ -159,7 +159,7 @@ async function show(id, line) {
   const token = ++S.token;
   Object.assign(S, { id, film: null, next: 0, open: true, live: true, playing: false, focus: null, hover: null, pick: null });
   document.body.classList.remove("open");
-  $("#ask").hidden = !!id;
+  $("#ask").hidden = $("#menu2").hidden = !!id;
   for (const q of ["#film", "#mind", "#time"]) $(q).hidden = !id;
   if (S.state) drawRuns();
   if (!id) { $("#task").focus(); return; }
@@ -551,7 +551,7 @@ function sheet() {
 function wire() {
   for (const b of document.querySelectorAll("#papers button")) b.onclick = () => { localStorage.paper = root.dataset.paper = b.dataset.p; colours(); };
   $("#new").onclick = () => { if (location.hash) location.hash = ""; else show(null); };
-  $("#menu").onclick = e => { e.stopPropagation(); document.body.classList.toggle("open"); };
+  for (const b of document.querySelectorAll(".menu")) b.onclick = e => { e.stopPropagation(); document.body.classList.toggle("open"); };
   $("#stage").addEventListener("click", () => document.body.classList.remove("open"));
   $("#modes").onclick = e => { if (e.target.dataset.m) { mode = e.target.dataset.m; drawRoster(); } };
   $("#hascheck").onchange = e => { $("#check").hidden = !e.target.checked; if (e.target.checked) $("#check").focus(); };
