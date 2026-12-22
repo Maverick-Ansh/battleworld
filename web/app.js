@@ -88,6 +88,8 @@ let mode = "alone", roster = [];
 const models = () => S.state?.models || [];
 function drawRoster() {
   const M = models(), box = $("#roster");
+  for (const b of $("#modes").querySelectorAll("button")) b.setAttribute("aria-checked", b.dataset.m === mode);
+  $("#modehint").textContent = MODES[mode];
   if (!M.length) { box.replaceChildren(h("div", "row", "Waiting for the models to load.")); return; }
   if (!roster.length) roster = M.map(m => ({ model: m.id, harness: "bare" }));
   while (mode !== "alone" && roster.length < 2) roster.push({ model: M[roster.length % M.length].id, harness: "bare" });
@@ -114,8 +116,6 @@ function drawRoster() {
     b.onclick = () => { roster.push({ model: M[roster.length % M.length].id, harness: "bare" }); drawRoster(); };
     box.append(b);
   }
-  for (const b of $("#modes").querySelectorAll("button")) b.setAttribute("aria-checked", b.dataset.m === mode);
-  $("#modehint").textContent = MODES[mode];
 }
 function drawReady() {
   $("#ready > div").replaceChildren(...(S.state.tasks || []).map(t => {
