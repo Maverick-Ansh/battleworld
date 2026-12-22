@@ -98,11 +98,15 @@ h3 button { font-size: 12px; margin-left: auto; text-decoration: underline; text
 .col.on > header b { color: var(--ink); }
 .col > header .st { margin-left: auto; }
 .col > header .st b { font-size: 13px; color: var(--ink); }
+.ml { flex-basis: 100%; height: 21px; overflow: hidden; white-space: pre; text-overflow: ellipsis; color: var(--ink); word-spacing: 6px; }
+.solo .ml { display: none; }
 .solo .col > header b.nm { display: none; }
 .scroll { flex: 1; overflow-y: auto; padding: 12px 28px 40vh; overflow-anchor: none; }
 
 .b { display: grid; grid-template-columns: var(--gut) minmax(0, 68ch); margin-bottom: 18px; content-visibility: auto; contain-intrinsic-size: auto 80px; }
 .b.x, .x { display: none; }
+.ghost .b.x { display: grid; } .ghost .t span.x { display: inline; }
+.ghost .b.x, .ghost .b:not(.x) span.x { opacity: .22; }
 .v { font-size: 12px; line-height: 24px; color: var(--i55); }
 .t { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .t span[data-k] { cursor: pointer; }
@@ -111,6 +115,7 @@ h3 button { font-size: 12px; margin-left: auto; text-decoration: underline; text
 .m, .runs .t, .sees .t, .expects .t, .code { font: 13px/1.6 Mono, "Noto Sans Mono", monospace; }
 .runs .t, .sees .t, .expects .t { padding-left: 14px; border-left: 1px solid var(--i30); }
 .runs .t { border-left: 2px solid var(--ink); padding-left: 13px; }
+.expects .none:not(:only-child) { display: none; }
 .expects .t { border-left-style: dotted; font-style: italic; color: var(--i55); max-height: 8em; overflow: hidden; }
 .runs { margin-bottom: 8px; }
 .expects { margin-bottom: 8px; }

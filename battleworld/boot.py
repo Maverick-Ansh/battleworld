@@ -90,11 +90,30 @@ def launch(models: list[str] | None = None, window: int = 32768, hf_token: str |
         if lines and lines[-1].startswith("engine ready"):
             break
         time.sleep(1)
-    link = f"http://127.0.0.1:8800/?k={keys['ui']}"
+    return doors(keys["ui"], public)
+
+
+def doors(key: str, public: bool = True) -> str:
+    """Print every way in. Colab can show a port of its machine to the person
+    who owns the notebook, and to nobody else; that needs no third party."""
+    links = []
+    try:
+        from google.colab.output import eval_js
+        links.append(("Only in this browser, while this notebook is open", eval_js("google.colab.kernel.proxyPort(8800, {cache: false})", timeout_sec=15)))
+    except Exception:
+        pass
     if public:
-        link = f"{tunnel()}/?k={keys['ui']}"
-    print("\nOpen BattleWorld:\n" + link)
-    return link
+        url = tunnel(tries=1 if links else 4)
+        if url:
+            links.insert(0, ("Anywhere, for anyone who has this link", url))
+        elif links:
+            print("Cloudflare is not handing out public links right now, so here is the private one. Run doors() later to try again.")
+    if not links:
+        links.append(("On this machine", "http://127.0.0.1:8800"))
+    print("\nOpen BattleWorld")
+    for what, url in links:
+        print(f"  {what}:\n  {url.rstrip('/')}/?k={key}\n")
+    return f"{links[0][1].rstrip('/')}/?k={key}"
 
 
 def _named(host: str) -> bool:
@@ -108,17 +127,17 @@ def _named(host: str) -> bool:
         return False
 
 
-def tunnel() -> str:
+def tunnel(tries: int = 4) -> str | None:
     """A public link through Cloudflare. Free tunnels sometimes get a name that
     is never published, so the link is only handed over once it resolves."""
     exe = "/opt/bw/bin/cloudflared"
-    for _ in range(4):
+    for _ in range(tries):
         _run("tunnel", [exe, "tunnel", "--url", "http://127.0.0.1:8800", "--no-autoupdate"], dict(os.environ))
-        url, end = None, time.time() + 40
+        end = time.time() + 30
         while time.time() < end:
             m = re.search(r"https://(?!api\.)([a-z0-9-]+\.trycloudflare\.com)", tail("tunnel", 200))
             if m and _named(m.group(1)):
                 return m.group(0)
             time.sleep(2)
-        print("That link never went live, asking for another.")
-    raise SystemExit("Cloudflare gave no working link:\n" + tail("tunnel"))
+        P.pop("tunnel").terminate()
+    return None

@@ -183,7 +183,7 @@ class Run:
     def start(self):
         self.log.add("begin", **{k: self.meta.get(k) for k in
                                  ("task", "mode", "check", "files", "thinking", "dream", "title")},
-                     actors=[a.card() for a in self.actors.values()], models=self.arena.models)
+                     actors=[a.card() for a in self.actors.values()], models=self.arena.models, window=self.arena.window)
         self.main = asyncio.create_task(self._go(self.meta["task"]))
 
     def say(self, text: str, to: str | None = None):
@@ -363,5 +363,5 @@ class Arena:
             elif m.get("status") == "running":
                 m["status"] = "stopped"
             out.append({k: m.get(k) for k in ("id", "title", "mode", "created", "actors", "status", "score",
-                                              "seconds", "tokens", "crown")})
+                                              "seconds", "tokens", "crown")} | {"alive": m["id"] in self.runs})
         return sorted(out, key=lambda m: m["id"], reverse=True)

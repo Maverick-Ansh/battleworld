@@ -346,7 +346,7 @@ class Engine:
         for b, j in enumerate(jobs):
             tid = pick[b]
             if j.phase == "dream":
-                if tid in g.stops or len(j.dreamt) >= j.dream_max or j.cancel.is_set():
+                if tid in g.stops or tid == g.im_start or len(j.dreamt) >= j.dream_max or j.cancel.is_set():
                     self._wake(m, j)
                 else:
                     j.dreamt.append(tid)
