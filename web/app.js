@@ -16,7 +16,7 @@ async function api(path, body) {
   if (r.ok) return r;
   let msg = `The machine answered ${r.status}.`;
   try { msg = (await r.json()).error || msg; } catch { /* not JSON */ }
-  throw new Error(msg);
+  throw Object.assign(new Error(msg), { status: r.status });
 }
 let toastT;
 function toast(msg) {
@@ -178,6 +178,8 @@ async function show(id, line) {
       bad = 0;
     } catch (e) {
       if (token !== S.token) return;
+      if (e.status === 404) { toast(e.message); location.hash = ""; return; }
+      if (e.status === 401) { toast(e.message); return; }
       if (++bad === 3) toast(`Lost the box: ${e.message}`);
       if (first && bad > 3) return;
       await new Promise(z => setTimeout(z, Math.min(8000, 500 * 2 ** bad)));

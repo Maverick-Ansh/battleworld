@@ -255,12 +255,12 @@ export class Film {
     if (w === "<tool_call>") { this.open(A, tick, "runs"); T.mode = "runs"; return; }
     if (w === "</tool_call>") { T.mode = "says"; T.block = null; return; }
     // the bare harness acts through a fenced block
-    if (A.harness === "bare" && T.mode === "says" && /^\s*```/.test(w)) { this.open(A, tick, "runs"); T.mode = "fence"; T.lang = ""; T.code = ""; return; }
+    if (A.harness === "bare" && T.mode === "says" && /^\s*```/.test(w)) { T.block = null; T.mode = "fence"; T.lang = ""; T.code = ""; return; }
     if (T.mode === "fence") {
       if (T.lang !== null) {
         if (!w.includes("\n")) { T.lang += w; return; }
-        const code = T.lang.trim(); T.lang = null;
-        if (code && !/^(bash|sh|shell)$/.test(code)) { T.block.b.className = "b says code"; T.block.b.firstChild.textContent = "says"; }
+        T.lang = T.lang.trim(); T.shown = T.lang && !/^(bash|sh|shell)$/.test(T.lang) ? ["says", "says code"] : ["runs"];
+        T.lang = null;
         return;
       }
       if (w.includes("```") && !inFile(T.code)) { T.mode = "says"; T.block = null; return; }
@@ -268,7 +268,7 @@ export class Film {
     }
     if (!T.block || (T.block.verb !== T.mode && T.mode !== "fence")) {
       if (!w.trim()) return;
-      this.open(A, tick, T.mode === "fence" ? "runs" : T.mode);
+      this.open(A, tick, ...(T.mode === "fence" ? T.shown : [T.mode])); // only once there is something to show
     }
     let extra = "";
     if (T.mode === "runs") { // the tool call's own markup, kept but pale
