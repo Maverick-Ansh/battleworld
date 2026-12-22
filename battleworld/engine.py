@@ -35,6 +35,7 @@ from .reader import load_reader
 CHUNK = 768          # prompt tokens per GPU turn
 LENS_READ = 700      # how many of the newest prompt tokens get a lens reading
 FENCED = re.compile(r"```(?:bash|sh|shell)[ \t]*\n.*\n\s*```", re.S)
+PACK = 24_000        # tokens, padding included, that may share one batch
 KEEP_CALLS = 400     # how many turns keep their vectors for later deep reads
 
 
@@ -110,8 +111,10 @@ class Model:
         self.seqs: dict[str, Seq] = {}
         self.waiting: collections.deque[Job] = collections.deque()
         self.live: list[Job] = []
-        self.batch: Cache | None = None
+        self.packs: list[tuple[list[Job], Cache | None]] = []
         self.members: list[Job] = []
+        c = g.cfg
+        self.weight = 4 * c.num_key_value_heads * c.head_dim * sum(g.full)  # bytes one token of memory costs
         self.vectors: collections.OrderedDict[str, dict] = collections.OrderedDict()
         self.reads: collections.deque = collections.deque()
         self.reading = None
@@ -131,18 +134,27 @@ class Model:
         return sid, n
 
     # -- who shares the next forward pass
-    def assemble(self) -> Cache:
+    def assemble(self) -> list[tuple[list[Job], Cache | None]]:
+        """A batch is as long as its longest member, so a conversation with a whole
+        file in it travels alone instead of making the short ones pay for it."""
         if self.members != self.live:
             self.scatter()
             self.members = list(self.live)
-            self.batch = Cache.join([self.seqs[j.seq_id].cache for j in self.live]) if len(self.live) > 1 else None
-        return self.batch or self.seqs[self.live[0].seq_id].cache
+            cache = {j: self.seqs[j.seq_id].cache for j in self.live}
+            packs = []
+            for j in sorted(self.live, key=lambda j: cache[j].n[0]):
+                if packs and (len(packs[-1]) + 1) * (cache[j].n[0] + 384) <= PACK:
+                    packs[-1].append(j)
+                else:
+                    packs.append([j])
+            self.packs = [(p, Cache.join([cache[j] for j in p]) if len(p) > 1 else None) for p in packs]
+        return self.packs
 
     def scatter(self):
-        if self.batch is not None:
-            self.batch.split([self.seqs[j.seq_id].cache for j in self.members])
-            self.batch = None
-        self.members = []
+        for jobs, batch in self.packs:
+            if batch is not None:
+                batch.split([self.seqs[j.seq_id].cache for j in jobs])
+        self.members, self.packs = [], []
 
 
 class Engine:
@@ -226,7 +238,7 @@ class Engine:
                     if not any(m.waiting or m.live or m.reads or m.reading for m in self.models.values()):
                         self.cv.wait(timeout=1.0)
 
-    def _room(self, want=1.5e9):
+    def _room(self, want):
         """Forget the conversations nobody has touched for longest, before the GPU
         is full. If one comes back it is simply read again."""
         def free():
@@ -248,7 +260,7 @@ class Engine:
             m.seqs.pop(j.seq_id, None)
         if m.waiting:
             m.waiting.popleft()
-        m.live, m.members, m.batch = [], [], None
+        m.live, m.members, m.packs = [], [], []
         if "out of memory" in str(e).lower():
             for sid in sorted(m.seqs, key=lambda s: m.seqs[s].used)[: max(1, len(m.seqs) // 2)]:
                 m.seqs.pop(sid)
@@ -280,9 +292,10 @@ class Engine:
                 j.send(None)
                 return
             j.max_new = min(j.max_new, limit - len(ids) - 8)
-            self._room()
+            self._room(1.2e9 + len(ids) * m.weight)
             s = m.seqs.setdefault(j.seq_id, Seq())
             same, keep = s.rewind(ids)
+            s.cache.room(len(ids) - keep + 512)
             j.at, j.phase = keep, "read"
             # the turn that is about to be written starts at the last <|im_start|>
             j.turn = len(ids) - 1 - ids[::-1].index(g.im_start) if g.im_start in ids else len(ids)
@@ -345,14 +358,17 @@ class Engine:
             if j.cancel.is_set():
                 self._finish(m, j, "cancel")
                 return
-        cache = m.assemble()
-        t = time.time()
-        x, taps = g.lean.step(torch.tensor([j.next for j in m.live], device=g.device), cache)
-        for j in m.live:
-            if j.phase != "dream":
-                m.seqs[j.seq_id].ids.append(j.next)
-        self._choose(m, list(m.live), x[:, -1], taps[:, :, -1])
-        m.rate = 0.95 * m.rate + 0.05 * (len(m.live) or 1) / max(1e-4, time.time() - t)
+        t, said = time.time(), 0
+        for jobs, batch in list(m.assemble()):
+            x, taps = g.lean.step(torch.tensor([j.next for j in jobs], device=g.device), batch or m.seqs[jobs[0].seq_id].cache)
+            for j in jobs:
+                if j.phase != "dream":
+                    m.seqs[j.seq_id].ids.append(j.next)
+            self._choose(m, jobs, x[:, -1], taps[:, :, -1])
+            said += len(jobs)
+            if not m.members:
+                break  # someone finished and the packs were undone; the others go first next time
+        m.rate = 0.95 * m.rate + 0.05 * said / max(1e-4, time.time() - t)
 
     def _choose(self, m: Model, jobs: list[Job], h, taps):
         g = m.g
