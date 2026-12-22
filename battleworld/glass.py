@@ -204,6 +204,7 @@ class Glass:
         t = self.tok
         self.im_start = t.convert_tokens_to_ids("<|im_start|>")
         self.im_end = t.convert_tokens_to_ids("<|im_end|>")
+        self.think_end = t.convert_tokens_to_ids("</think>")
         self.stops = {self.im_end, t.convert_tokens_to_ids("<|endoftext|>")}
         self.reader = None  # an NLA or an oracle, see reader.py
 

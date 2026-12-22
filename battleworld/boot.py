@@ -1,0 +1,108 @@
+"""Start everything on a notebook machine and print the link.
+
+    from battleworld.boot import launch
+    launch(["Qwen/Qwen3.5-9B:nf4", "Qwen/Qwen3.5-4B"])
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+P: dict[str, subprocess.Popen] = {}
+
+
+def secret(name: str) -> str:
+    """An environment variable, or a Colab secret, or nothing."""
+    if os.environ.get(name):
+        return os.environ[name]
+    try:
+        from google.colab import userdata
+        return userdata.get(name) or ""
+    except Exception:
+        return ""
+
+
+def pick() -> list[str]:
+    """What fits on this GPU."""
+    import torch
+    gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+    if gb > 38:
+        return ["Qwen/Qwen3.5-9B", "Qwen/Qwen3.5-4B", "Qwen/Qwen3.5-2B"]
+    if gb > 21:
+        return ["Qwen/Qwen3.5-9B:nf4", "Qwen/Qwen3.5-4B"]
+    return ["Qwen/Qwen3.5-4B", "Qwen/Qwen3.5-2B"]
+
+
+def _get(url, key=None, t=3):
+    req = urllib.request.Request(url, headers={"x-key": key} if key else {})
+    return json.load(urllib.request.urlopen(req, timeout=t))
+
+
+def _run(name, args, env):
+    old = P.pop(name, None)
+    if old and old.poll() is None:
+        old.terminate()
+        old.wait(20)
+    log = open(HERE / f"{name}.log", "w")
+    P[name] = subprocess.Popen(args, cwd=HERE, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def tail(name, n=12):
+    p = HERE / f"{name}.log"
+    return "\n".join(p.read_text(errors="replace").splitlines()[-n:]) if p.exists() else ""
+
+
+def launch(models: list[str] | None = None, window: int = 32768, hf_token: str | None = None, public: bool = True):
+    models = models or pick()
+    keep = HERE / "data" / ".keys"
+    keep.parent.mkdir(exist_ok=True)
+    keys = json.loads(keep.read_text()) if keep.exists() else {"ui": secrets.token_urlsafe(16), "engine": secrets.token_urlsafe(16)}
+    keep.write_text(json.dumps(keys))
+    os.chmod(keep, 0o600)
+    token = hf_token or secret("HF_TOKEN")
+    env = {**os.environ, "BW_ENGINE_KEY": keys["engine"], "HF_HUB_DISABLE_PROGRESS_BARS": "1", "TOKENIZERS_PARALLELISM": "false",
+           "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}
+    if token:
+        env["HF_TOKEN"] = token
+    _run("engine", [sys.executable, "-m", "battleworld.engine", *models], env)
+    _run("arena", [sys.executable, "-m", "battleworld.server", "--data", str(HERE / "data"), "--window", str(window)],
+         {**env, "BW_KEY": keys["ui"]})
+    print("Replays will be kept in your Hugging Face account." if token else
+          "No HF_TOKEN found, so replays stay on this machine only.")
+    shown = 0
+    while True:
+        if P["engine"].poll() is not None:
+            print(tail("engine", 25))
+            raise SystemExit("The engine stopped while loading. The lines above say why.")
+        lines = [x for x in tail("engine", 400).splitlines() if x.startswith(("loading", "  ready", "  no deep", "engine ready"))]
+        for x in lines[shown:]:
+            print(x)
+        shown = len(lines)
+        if lines and lines[-1].startswith("engine ready"):
+            break
+        time.sleep(1)
+    link = f"http://127.0.0.1:8800/?k={keys['ui']}"
+    if public:
+        link = f"{tunnel()}/?k={keys['ui']}"
+    print("\nOpen BattleWorld:\n" + link)
+    return link
+
+
+def tunnel() -> str:
+    exe = "/opt/bw/bin/cloudflared"
+    _run("tunnel", [exe, "tunnel", "--url", "http://127.0.0.1:8800", "--no-autoupdate"], dict(os.environ))
+    for _ in range(60):
+        m = re.search(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com", tail("tunnel", 200))
+        if m:
+            return m.group(0)
+        time.sleep(1)
+    raise SystemExit("No public link after a minute:\n" + tail("tunnel"))

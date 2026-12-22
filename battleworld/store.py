@@ -1,0 +1,82 @@
+"""Replays outlive the machine. Every finished run goes to a private dataset in
+your own Hugging Face account, and comes back when the next machine starts."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+from pathlib import Path
+
+
+class Store:
+    def __init__(self, data: Path, token: str | None):
+        self.data, self.token = data, token or None
+        self.repo, self.error, self.api = None, None, None
+
+    async def open(self):
+        if not self.token:
+            return
+        try:
+            await asyncio.to_thread(self._open)
+        except Exception as e:
+            self.error = f"{type(e).__name__}: {str(e)[:200]}"
+            print("Hugging Face storage is off:", self.error, flush=True)
+
+    def _open(self):
+        from huggingface_hub import HfApi, snapshot_download
+        self.api = HfApi(token=self.token)
+        repo = f"{self.api.whoami()['name']}/battleworld-replays"
+        self.api.create_repo(repo, repo_type="dataset", private=True, exist_ok=True)
+        src = Path(snapshot_download(repo, repo_type="dataset", token=self.token, allow_patterns=["runs/*/meta.json"]))
+        for m in src.glob("runs/*/meta.json"):
+            dst = self.data / "runs" / m.parent.name / "meta.json"
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(m, dst)
+        self.repo = repo
+        # anything finished while there was no storage goes up now
+        kept = {f.split("/")[1] for f in self.api.list_repo_files(repo, repo_type="dataset") if f.endswith("log.jsonl.gz")}
+        for p in (self.data / "runs").glob("*/log.jsonl"):
+            meta = p.parent / "meta.json"
+            if p.parent.name not in kept and meta.exists() and json.loads(meta.read_text())["status"] != "running":
+                from .log import Log
+                self._save(Log.load(p.parent))
+
+    async def save(self, log):
+        if self.repo:
+            try:
+                await asyncio.to_thread(self._save, log)
+            except Exception as e:
+                self.error = f"{type(e).__name__}: {str(e)[:200]}"
+                print("could not save replay:", self.error, flush=True)
+
+    def _save(self, log):
+        from huggingface_hub import CommitOperationAdd as Add
+        rid = log.meta["id"]
+        self.api.create_commit(self.repo, repo_type="dataset", commit_message=log.meta["title"][:70], operations=[
+            Add(f"runs/{rid}/log.jsonl.gz", log.pack()),
+            Add(f"runs/{rid}/meta.json", json.dumps(log.meta, ensure_ascii=False).encode())])
+
+    async def fetch(self, rid: str) -> bool:
+        if not self.repo:
+            return False
+
+        def go():
+            from huggingface_hub import hf_hub_download
+            p = hf_hub_download(self.repo, f"runs/{rid}/log.jsonl.gz", repo_type="dataset", token=self.token)
+            shutil.copyfile(p, self.data / "runs" / rid / "log.jsonl.gz")
+        try:
+            await asyncio.to_thread(go)
+            return True
+        except Exception as e:
+            print("could not fetch replay:", e, flush=True)
+            return False
+
+    async def delete(self, rid: str):
+        shutil.rmtree(self.data / "runs" / rid, ignore_errors=True)
+        if self.repo:
+            try:
+                await asyncio.to_thread(self.api.delete_folder, f"runs/{rid}", self.repo, repo_type="dataset")
+            except Exception as e:
+                print("could not delete from the Hub:", e, flush=True)
