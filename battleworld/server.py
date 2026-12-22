@@ -141,6 +141,8 @@ def make_app(arena: Arena, key: str) -> web.Application:
         rid, what = req.match_info["id"], req.match_info["act"]
         body = await req.json() if req.can_read_body else {}
         run = arena.runs.get(rid)
+        if what == "delete":
+            arena.store.delete(rid)  # first, so that nothing the run does while it stops is saved
         if rid in arena.watched and what in ("stop", "delete"):
             await arena.watched[rid].end("stopped")
             if what == "stop":
@@ -150,7 +152,6 @@ def make_app(arena: Arena, key: str) -> web.Application:
                 run.stop()
                 arena.runs.pop(rid, None)
             arena.logs.pop(rid, None)
-            await arena.store.delete(rid)
             return web.json_response({"ok": True})
         if what == "crown":
             g = await arena.log(rid)

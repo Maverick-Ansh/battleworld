@@ -324,7 +324,7 @@ class Watch:
         self.log.close()
         self.copy.cancel()
         self.arena.watched.pop(self.id, None)
-        await self.arena.store.save(self.log)
+        self.arena.store.soon(self.arena.store.save(self.log))
 
 
 class Arena:

@@ -69,6 +69,8 @@ class Log:
         return ev
 
     def save_meta(self):
+        if not self.folder.exists():
+            return  # deleted while it was still going
         tmp = self.folder / "meta.tmp"
         tmp.write_text(json.dumps(self.meta, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.folder / "meta.json")

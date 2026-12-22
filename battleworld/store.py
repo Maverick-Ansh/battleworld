@@ -16,6 +16,9 @@ class Store:
         self.data, self.token = data, token or None
         self.repo, self.error, self.api = None, None, None
         self.one = threading.Lock()  # one commit at a time
+        self.graves = data / "deleted.txt"  # runs you deleted, until Hugging Face has forgotten them too
+        self.gone = set(self.graves.read_text().split()) if self.graves.exists() else set()
+        self.jobs: set[asyncio.Task] = set()
 
     async def open(self):
         if not self.token:
@@ -34,7 +37,7 @@ class Store:
         src = Path(snapshot_download(repo, repo_type="dataset", token=self.token, allow_patterns=["runs/*/meta.json"]))
         for m in src.glob("runs/*/meta.json"):
             dst = self.data / "runs" / m.parent.name / "meta.json"
-            if not dst.exists():
+            if not dst.exists() and m.parent.name not in self.gone:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(m, dst)
         self.repo = repo
@@ -45,11 +48,16 @@ class Store:
             if p.parent.name not in kept and meta.exists() and json.loads(meta.read_text())["status"] != "running":
                 from .log import Log
                 self._save(Log.load(p.parent))
+        for rid in self.gone & kept:
+            try:
+                self._forget(rid)
+            except Exception as e:
+                print("could not delete from the Hub:", e, flush=True)
 
     async def follow(self, log, every=90):
         """Keep the copy fresh while the run is still going."""
         sent = 0
-        while True:
+        while log.meta["id"] not in self.gone:
             await asyncio.sleep(every)
             if len(log.lines) > sent:
                 sent = len(log.lines)
@@ -67,12 +75,14 @@ class Store:
         from huggingface_hub import CommitOperationAdd as Add
         rid = log.meta["id"]
         with self.one:
+            if rid in self.gone:  # deleted while it was still going: a last save must not bring it back
+                return
             self.api.create_commit(self.repo, repo_type="dataset", commit_message=log.meta["title"][:70], operations=[
                 Add(f"runs/{rid}/log.jsonl.gz", log.pack()),
                 Add(f"runs/{rid}/meta.json", json.dumps(log.meta, ensure_ascii=False).encode())])
 
     async def fetch(self, rid: str) -> bool:
-        if not self.repo:
+        if not self.repo or rid in self.gone:
             return False
 
         def go():
@@ -86,10 +96,34 @@ class Store:
             print("could not fetch replay:", e, flush=True)
             return False
 
-    async def delete(self, rid: str):
+    def soon(self, coro):
+        t = asyncio.create_task(coro)
+        self.jobs.add(t)
+        t.add_done_callback(self.jobs.discard)
+
+    def delete(self, rid: str):
+        """Gone from here at once. Hugging Face can take half a minute, so nobody waits for it."""
+        self.gone.add(rid)
+        with self.graves.open("a") as f:
+            f.write(rid + "\n")
         shutil.rmtree(self.data / "runs" / rid, ignore_errors=True)
         if self.repo:
+            self.soon(self._forget_soon(rid))
+
+    async def _forget_soon(self, rid):
+        for wait in (0, 5, 30):
+            await asyncio.sleep(wait)
             try:
-                await asyncio.to_thread(self.api.delete_folder, f"runs/{rid}", self.repo, repo_type="dataset")
+                return await asyncio.to_thread(self._forget, rid)
             except Exception as e:
-                print("could not delete from the Hub:", e, flush=True)
+                why = f"{type(e).__name__}: {str(e)[:200]}"
+        self.error = "a deleted run is still on Hugging Face, " + why
+        print(self.error, flush=True)
+
+    def _forget(self, rid):
+        from huggingface_hub.errors import EntryNotFoundError
+        with self.one:
+            try:
+                self.api.delete_folder(f"runs/{rid}", self.repo, repo_type="dataset")
+            except EntryNotFoundError:
+                pass  # it was deleted before it was ever saved
