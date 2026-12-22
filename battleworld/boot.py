@@ -158,8 +158,8 @@ def doors(key: str, public: bool = True) -> str:
 def share() -> str | None:
     """A link through Gradio's share service, which Hugging Face runs."""
     try:
-        from gradio import networking
-        for t in list(networking.CURRENT_TUNNELS):  # the one from last time
+        from gradio import networking, tunneling
+        for t in list(getattr(tunneling, "CURRENT_TUNNELS", [])):  # the one from last time
             t.kill()
         url = networking.setup_tunnel("127.0.0.1", 8800, secrets.token_urlsafe(32), None, None)
         return url if urllib.request.urlopen(url, timeout=15).status == 200 else None
