@@ -100,4 +100,6 @@ class Log:
         else:
             raw = ""
         g.lines = [x for x in raw.split("\n") if x]
+        if g.lines:  # time goes on from where it stopped, for whatever is added later
+            g.t0 = time.time() - json.loads(g.lines[-1])["t"] / 1000
         return g

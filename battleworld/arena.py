@@ -24,6 +24,7 @@ from .box import Box
 from .log import Log
 from .tasks import TASKS
 
+DOWN = "The models are not answering. Run the second cell of the notebook again."
 NAMES = "Ash Birch Cedar Elm Fir Hazel Juniper Larch Maple Oak Pine Rowan Sage Teak Willow Yew".split()
 
 
@@ -40,9 +41,16 @@ class Actor:
         self.lock = asyncio.Lock()
         self.t0 = None
         self.final = ""
+        self.last_trouble = None
 
     def log(self, k, **d):
         return self.run.log.add(k, a=self.id, **d)
+
+    def trouble(self, text):
+        """Something went wrong. Say it once, in words, however often a harness tries again."""
+        if text != self.last_trouble:
+            self.last_trouble = text
+            self.log("note", text=text, bad=True)
 
     def card(self):
         return {"id": self.id, "name": self.name, "model": self.model, "harness": self.harness_name, "role": self.role}
@@ -112,15 +120,16 @@ class Actor:
             if not reply.done():
                 reply.cancel()
         except Exception as e:
+            why = DOWN if isinstance(e, aiohttp.ClientConnectionError) else f"The model could not finish this turn: {e or type(e).__name__}"
             if not reply.done():
-                reply.set_exception(RuntimeError(str(e) or type(e).__name__))
+                reply.set_exception(RuntimeError(why))
                 reply.exception()
-            self.log("note", text=f"The model could not finish this turn: {e}", bad=True)
+            self.trouble(why)
 
     # ---- a whole piece of work: the first task, a follow-up, or a request from the lead
     async def work(self, text: str, who: str = "you") -> str:
         async with self.lock:
-            self.state, self.steps = "working", 0
+            self.state, self.steps, self.last_trouble = "working", 0, None
             self.t0 = self.t0 or time.time()
             t = time.time()
             try:
@@ -132,7 +141,7 @@ class Actor:
             except Exception as e:
                 traceback.print_exc()
                 self.state, self.final = "failed", ""
-                self.log("note", text=f"{type(e).__name__}: {e}", bad=True)
+                self.trouble(str(e) if isinstance(e, RuntimeError) and str(e) else f"{type(e).__name__}: {e}")
             self.files()
             self.log("done", state=self.state, final=self.final[:6000], s=round(time.time() - t, 1),
                      tokens=self.tokens, calls=self.calls)
@@ -202,7 +211,7 @@ class Run:
         copy = asyncio.create_task(self.arena.store.follow(self.log))
         try:
             await asyncio.gather(*(self._one(x, text) for x in who))
-            self.meta["status"] = "done"
+            self.meta["status"] = "failed" if all(x.state == "failed" for x in who) else "done"
         except asyncio.CancelledError:
             self.meta["status"] = "stopped"
         except Exception as e:  # ours, not the model's. The run must still end, or the page waits forever
@@ -210,7 +219,7 @@ class Run:
             self.meta["status"] = "stopped"
             self.log.add("note", a=who[0].id, text=f"BattleWorld itself failed here: {type(e).__name__}: {e}", bad=True)
         # a harness may leave without waiting for a side request, such as a title nobody will read
-        if self.tasks and self.meta["status"] == "done":
+        if self.tasks and self.meta["status"] != "stopped":
             await asyncio.wait(self.tasks, timeout=5)
         left = list(self.tasks)
         for t in left:
@@ -338,6 +347,7 @@ class Arena:
     def __init__(self, data: Path, engine: str, engine_key: str, store, window=32768, url="http://127.0.0.1:8800"):
         self.data, self.engines, self.store, self.window, self.url = data, engine.split(","), store, window, url
         self.homes: dict[str, str] = {}
+        self.down: set[str] = set()
         self.engine_key = engine_key
         self.runs: dict[str, Run] = {}
         self.logs: dict[str, Log] = {}
@@ -367,6 +377,7 @@ class Arena:
             # the quickest first, because the first one is what the page suggests
             self.models = sorted((m for _, g in up for m in g["models"]), key=lambda m: -m.get("speed", 0))
             self.homes = {m["id"]: u for u, g in up for m in g["models"]}
+        self.down = {u for u, g in zip(self.engines, got) if isinstance(g, aiohttp.ClientConnectionError)}
         names = [g["gpu"] for _, g in up]
         return {"gpu": (f"{len(names)}x " if len(names) > 1 else "") + names[0] if names else None,
                 "mem": [round(sum(g["mem"][i] for _, g in up), 1) for i in (0, 1)], "error": "; ".join(bad) or None}
@@ -388,6 +399,8 @@ class Arena:
         for n, w in enumerate(who[:6]):
             if not self.model(w.get("model")):
                 raise ValueError(f"{w.get('model')} is not loaded.")
+            if self.home(w["model"]) in self.down:
+                raise ValueError(DOWN)
             if w.get("harness") not in H.KINDS:
                 raise ValueError(f"Unknown harness {w.get('harness')}.")
             actors.append({"model": w["model"], "harness": w["harness"], "name": NAMES[n]})

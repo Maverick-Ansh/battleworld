@@ -47,6 +47,7 @@ function outcome(r) {
     if (r.actors.length > 1 && r.mode === "battle") return won.length === r.actors.length ? "all passed" : won.length ? won.map(a => a.name).join(", ") + " passed" : "none passed";
     return won.length ? "passed" : "failed";
   }
+  if (r.status === "failed") return "gave up";
   return r.status === "stopped" ? "stopped" : r.seconds ? secs(r.seconds) : "";
 }
 function drawRuns(force) {
@@ -78,7 +79,7 @@ function drawRuns(force) {
 function drawFoot() {
   const s = S.state, p = $("#where");
   p.replaceChildren();
-  if (s.engine_error) p.append("The models are not answering. ");
+  if (s.engine_error) p.append("The models are not answering. Run the second cell of the notebook again. ");
   else if (s.gpu) p.append(`${s.gpu.replace("NVIDIA ", "")}, ${s.mem?.[0]} of ${Math.round(s.mem?.[1])} GB. `);
   p.append(s.store_error ? `Not saving to Hugging Face: ${s.store_error}` : s.store ? "Every run is saved to your private Hugging Face." : "Runs stay on this machine.");
 }
@@ -367,7 +368,8 @@ function mind() {
   S.moment = m; S.momentA = A;
   const info = f.models[A.model] || { layers: [] };
   $("#mindtitle").textContent = (f.order.length > 1 ? `On ${A.name}'s mind` : "On its mind") + (m?.reading ? " while reading" : "");
-  if (!m) { for (const q of ["#words", "#layers", "#alts", "#deep"]) $(q).replaceChildren(); return; }
+  $("#mind").classList.toggle("blank", !m);
+  if (!m) { $("#words").replaceChildren(h("li", "none", over(f, A) ? "It never got to think." : "Nothing yet.")); return; }
 
   // words it is holding but not saying
   const T = thoughts(A, m).slice(0, 7), top = T[0]?.s || 1;
@@ -426,7 +428,9 @@ function mind() {
   $("#ctxbar").replaceChildren(seg(m.C.from, .35), seg(m.C.n - m.C.from, .65), seg(said, 1));
 }
 
+const over = (f, A) => !S.open && f.cur >= f.ticks.length - 1 && !A.said.length;
 function worldMind(A) {
+  $("#mind").classList.remove("blank");
   $("#mindtitle").textContent = "What probes read in its hidden state";
   let t = S.film.page(A);
   while (t && !t.ev.mind) { do t = A.ticks[t.n - 1]; while (t && t.k !== "world"); }

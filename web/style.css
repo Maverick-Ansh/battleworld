@@ -158,6 +158,8 @@ h3 button { font-size: 12px; margin-left: auto; text-decoration: underline; text
 .world pre { font: clamp(10px, 2.9cqw, 20px)/1.05 Mono, monospace; border: 1px solid var(--i30); padding: 6px 8px; }
 .world .shut pre { background: var(--i08); }
 .world .solid { font-weight: 700; } .world .gone { background: var(--i16); }
+.blank section:not(:first-child) { display: none; }
+#words li.none { font-size: 13px; color: var(--i55); }
 .worlds #views, .worlds #say, .worlds #mind section:not(:first-child) { display: none; }
 
 /* ---- sheets: context, wire, files */

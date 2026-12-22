@@ -14,7 +14,7 @@ from aiohttp import web
 
 from . import harness as H
 from . import wire
-from .arena import Arena
+from .arena import DOWN, Arena
 from .store import Store
 from .tasks import TASKS
 
@@ -178,6 +178,9 @@ def make_app(arena: Arena, key: str) -> web.Application:
                 raise ValueError("Say something first.")
             if run.main and not run.main.done():
                 raise ValueError("It is still working. Stop it first, or wait.")
+            await arena.refresh()
+            if any(arena.home(x.model) in arena.down for x in run.actors.values()):
+                raise ValueError(DOWN)
             run.say(text, body.get("to"))
         elif what == "read":
             a = run.actors.get(body.get("a"))

@@ -111,6 +111,10 @@ def test_log():
         ts = [json.loads(x)["t"] for x in again.lines]
         assert ts == sorted(ts) and json.loads(again.lines[-1])["i"] == 2
         again.close()
+        late = json.loads(again.lines[-1])["t"]
+        old = Log.load(d)
+        old.add("crown", a="a")
+        assert json.loads(old.lines[-1])["t"] >= late  # added after a restart, still later
     with tempfile.TemporaryDirectory() as d:
         asyncio.run(go(Path(d) / "r"))
 
