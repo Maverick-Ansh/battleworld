@@ -123,30 +123,39 @@ def test_delete():
     """A run deleted while it is going stays deleted, and nobody waits for Hugging Face."""
     class Hub:
         def __init__(self):
-            self.runs, self.fail = set(), 1
+            self.runs, self.fail, self.commits, self.lost = set(), 1, 0, 0
 
         def create_commit(self, repo, operations, **_):
-            self.runs.add(operations[0].path_in_repo.split("/")[1])
-
-        def delete_folder(self, path, repo, **_):
+            names = {o.path_in_repo.split("/")[1] for o in operations}
+            if not hasattr(operations[0], "is_folder"):
+                if self.lost:
+                    self.lost -= 1
+                    raise OSError("busy")
+                return self.runs.update(names)
             time.sleep(0.2)
             if self.fail:
                 self.fail -= 1
                 raise OSError("busy")
-            self.runs.discard(path.split("/")[1])
+            assert names <= self.runs  # the real one refuses to delete what is not there
+            self.commits += 1
+            self.runs -= names
+
+        def list_repo_files(self, repo, **_):
+            return ["README.md", *(f"runs/{r}/log.jsonl.gz" for r in self.runs)]
 
     async def go(d):
         s = Store(d, "x")
         s.repo, s.api = "me/replays", Hub()
-        logs = {n: Log(d / "runs" / n, {"id": n, "title": n}) for n in ("keep", "drop")}
+        logs = {n: Log(d / "runs" / n, {"id": n, "title": n}) for n in ("keep", "drop", "two", "three")}
         for g in logs.values():
             g.add("begin")
             await s.save(g)
-        assert s.api.runs == {"keep", "drop"}
+        assert s.api.runs == set(logs)
         nap, asyncio.sleep = asyncio.sleep, lambda t: nap(min(t, 0.05))
         try:
             t0 = time.time()
-            s.delete("drop")
+            for n in ("drop", "two", "three", "never-saved"):
+                s.delete(n)
             assert time.time() - t0 < 0.1 and s.jobs
             logs["drop"].add("end")
             logs["drop"].close()  # what a run does when it is stopped
@@ -155,11 +164,16 @@ def test_delete():
                 await nap(0.02)
             await s.save(logs["drop"])
             await asyncio.wait_for(s.follow(logs["drop"], 0), 2)
+            s.api.runs.clear()
+            s.api.lost = 1
+            await s.save(logs["keep"])  # refused once, then saved
         finally:
             asyncio.sleep = nap
+        assert s.api.commits == 1  # three runs, one commit
         assert s.api.runs == {"keep"} and s.error is None and not await s.fetch("drop")
         assert "drop" in Store(d, "x").gone
-        logs["keep"].close()
+        for g in logs.values():
+            g.close()
     with tempfile.TemporaryDirectory() as d:
         asyncio.run(go(Path(d)))
 

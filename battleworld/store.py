@@ -19,6 +19,7 @@ class Store:
         self.graves = data / "deleted.txt"  # runs you deleted, until Hugging Face has forgotten them too
         self.gone = set(self.graves.read_text().split()) if self.graves.exists() else set()
         self.jobs: set[asyncio.Task] = set()
+        self.forgetting = False
 
     async def open(self):
         if not self.token:
@@ -48,11 +49,10 @@ class Store:
             if p.parent.name not in kept and meta.exists() and json.loads(meta.read_text())["status"] != "running":
                 from .log import Log
                 self._save(Log.load(p.parent))
-        for rid in self.gone & kept:
-            try:
-                self._forget(rid)
-            except Exception as e:
-                print("could not delete from the Hub:", e, flush=True)
+        try:
+            self._forget()
+        except Exception as e:
+            print("could not delete from the Hub:", e, flush=True)
 
     async def follow(self, log, every=90):
         """Keep the copy fresh while the run is still going."""
@@ -64,9 +64,12 @@ class Store:
                 await self.save(log)
 
     async def save(self, log):
-        if self.repo:
+        for wait in (0, 10, 60) if self.repo else ():
+            await asyncio.sleep(wait)
             try:
                 await asyncio.to_thread(self._save, log)
+                self.error = None
+                return
             except Exception as e:
                 self.error = f"{type(e).__name__}: {str(e)[:200]}"
                 print("could not save replay:", self.error, flush=True)
@@ -107,23 +110,26 @@ class Store:
         with self.graves.open("a") as f:
             f.write(rid + "\n")
         shutil.rmtree(self.data / "runs" / rid, ignore_errors=True)
-        if self.repo:
-            self.soon(self._forget_soon(rid))
+        if self.repo and not self.forgetting:
+            self.forgetting = True
+            self.soon(self._forget_soon())
 
-    async def _forget_soon(self, rid):
-        for wait in (0, 5, 30):
+    async def _forget_soon(self):
+        """All that was deleted goes in one commit: Hugging Face makes you wait after a handful of them."""
+        for wait in (2, 5, 30, 120):
             await asyncio.sleep(wait)
+            self.forgetting = False  # whatever is deleted from here on asks for its own round
             try:
-                return await asyncio.to_thread(self._forget, rid)
+                return await asyncio.to_thread(self._forget)
             except Exception as e:
                 why = f"{type(e).__name__}: {str(e)[:200]}"
         self.error = "a deleted run is still on Hugging Face, " + why
         print(self.error, flush=True)
 
-    def _forget(self, rid):
-        from huggingface_hub.errors import EntryNotFoundError
+    def _forget(self):
+        from huggingface_hub import CommitOperationDelete as Del
         with self.one:
-            try:
-                self.api.delete_folder(f"runs/{rid}", self.repo, repo_type="dataset")
-            except EntryNotFoundError:
-                pass  # it was deleted before it was ever saved
+            kept = {f.split("/")[1] for f in self.api.list_repo_files(self.repo, repo_type="dataset") if f.startswith("runs/")}
+            if left := sorted(self.gone & kept):
+                self.api.create_commit(self.repo, repo_type="dataset", commit_message=f"Forget {len(left)} deleted",
+                                       operations=[Del(f"runs/{rid}/", is_folder=True) for rid in left])
