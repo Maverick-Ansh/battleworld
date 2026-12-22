@@ -74,7 +74,7 @@ export class Film {
       scroll.addEventListener("scroll", () => {
         if (!A.follow && A.tail && A.tail.getBoundingClientRect().bottom < scroll.getBoundingClientRect().bottom) A.follow = true;
       }, { passive: true });
-      if (A.steps) scroll.append(A.frame = h("div", "world"));
+      if (A.steps) scroll.before(A.frame = h("div", "world")); // pinned above its notes
       this.actors[c.id] = A; this.order.push(A); this.cols.append(A.col);
     }
   }

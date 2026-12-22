@@ -154,7 +154,7 @@ def main():
         bits = [-math.log2(max(1e-4, float(p[i]))) if i == hit else -math.log2(max(1e-4, 1 - float(p[i]))) for i in range(W * H)]
         flat = [round(v, 1) for r in range(H) for v in [*bits[r * W : (r + 1) * W], 0]][:-1]
         world.step(expect=picture(p), see=picture(f), bits=flat, mind=mind, score=round(-math.log2(max(1e-4, float(p[hit]))), 2),
-                   note=f"practised on {practised} other balls" if n % 20 == 0 else None)
+                   note=f"practised on {practised} other balls" if n % 20 == 0 and n <= 200 else None)
         if n and n % 65 == 0:  # eyes closed: feed it its own guesses, while the real ball goes on unseen
             g, hh, ghost, off = f, h, Ball(), []
             ghost.x, ghost.y, ghost.vx, ghost.vy = ball.x, ball.y, ball.vx, ball.vy
@@ -170,7 +170,7 @@ def main():
                 r = ghost.frame()
                 off.append(abs(int(q.argmax()) % W - int(r.argmax()) % W) + abs(int(q.argmax()) // W - int(r.argmax()) // W))
                 time.sleep(a.pace)
-            world.step(note=f"opens its eyes. After 10 steps in the dark its ball was {off[-1]} cells from the real one")
+            world.step(note=f"opens its eyes. After 10 steps in the dark its ball was {off[-1]} cell{'s' * (off[-1] != 1)} from the real one")
         if n < 200:
             learn(3)
             practised += 144
