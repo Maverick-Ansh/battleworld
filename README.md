@@ -20,7 +20,7 @@ The link goes through Gradio's share service, which Hugging Face runs. Anyone wh
 | Two T4s (Kaggle) | Qwen3.5-9B (4-bit) on one, Qwen3.5-4B on the other |
 | T4, 16 GB | Qwen3.5-4B and 2B |
 
-On a T4 the 4B writes about 17 tokens a second and the 4-bit 9B about 5, so the page suggests the 4B first. The first launch on a new machine spends a minute or two compiling.
+On a T4 the 4B writes about 17 tokens a second and the 4-bit 9B about 5, so the page suggests the 4B first. DeepSeek Harness and Sakana Code open with four to six thousand tokens of instructions: the first run on each takes six to eight seconds to read them, later runs about one. The first launch on a new machine spends a minute or two compiling.
 
 Or choose yourself: `launch(["Qwen/Qwen3.5-9B:nf4"])`.
 
