@@ -4,7 +4,7 @@ set -u
 BIN=/opt/bw/bin; mkdir -p "$BIN" /opt/node; chmod 755 /opt/bw "$BIN"
 say() { printf '  %s\n' "$*"; }
 
-pip install -q "transformers>=5.24.1" flash-linear-attention bitsandbytes aiohttp pyyaml 2>&1 | grep -iE '^error' && say "pip had a problem"
+pip install -q "transformers>=5.24.1" flash-linear-attention bitsandbytes aiohttp pyyaml 2>&1 | grep -iE '^error' | grep -v 'dependency resolver' && say "pip had a problem"
 
 if [ ! -x "$BIN/cloudflared" ]; then
   curl -fsSL -o "$BIN/cloudflared" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod 755 "$BIN/cloudflared"

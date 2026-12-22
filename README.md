@@ -6,10 +6,10 @@ One page, one ink, three papers: black, white, sepia. The darkness of a word mea
 
 ## Start
 
-Open `BattleWorld.ipynb` in Colab with a GPU and run the two cells. The second one prints your link and the models stay up while the notebook does.
+Open `BattleWorld.ipynb` in Colab with a GPU, or on Kaggle with two T4s and internet on, and run the two cells. The second one prints your link and the models stay up while the notebook does.
 
-* `HF_TOKEN` in Colab secrets: replays are saved, while they happen, to a private dataset in your own Hugging Face account, and come back on the next machine.
-* `GITHUB_TOKEN` in Colab secrets: only needed while this repository is private.
+* `HF_TOKEN` in the notebook's secrets: replays are saved, while they happen, to a private dataset in your own Hugging Face account, and come back on the next machine.
+* `GITHUB_TOKEN` in the notebook's secrets: only needed while this repository is private.
 
 | GPU | Models |
 |---|---|
