@@ -35,6 +35,7 @@ from .reader import load_reader
 CHUNK = 768          # prompt tokens per GPU turn
 LENS_READ = 700      # how many of the newest prompt tokens get a lens reading
 FENCED = re.compile(r"```(?:bash|sh|shell)[ \t]*\n.*\n\s*```", re.S)
+SPARE = 1.6e9        # bytes a forward pass and the lens may need for themselves
 PACK = 24_000        # tokens, padding included, that may share one batch
 KEEP_CALLS = 400     # how many turns keep their vectors for later deep reads
 
@@ -292,7 +293,7 @@ class Engine:
                 j.send(None)
                 return
             j.max_new = min(j.max_new, limit - len(ids) - 8)
-            self._room(1.2e9 + len(ids) * m.weight)
+            self._room(SPARE + 2 * len(ids) * m.weight)  # twice, because growing means holding both copies
             s = m.seqs.setdefault(j.seq_id, Seq())
             same, keep = s.rewind(ids)
             s.cache.room(len(ids) - keep + 512)
@@ -313,11 +314,11 @@ class Engine:
         # how surprising was each token to the model that was about to predict it?
         bits = [] if j.prev_logits is None else j.prev_logits
         target = torch.tensor(j.ids[a + 1 : b + 1], device=g.device)
-        for i in range(0, b - a, 256):
-            t = target[i : i + 256]
+        for i in range(0, b - a, 128):
+            t = target[i : i + 128]
             if not len(t):
                 break
-            lp = g.logits(x[0, i : i + 256][: len(t)]).log_softmax(-1)
+            lp = g.logits(x[0, i : i + 128][: len(t)]).log_softmax(-1)
             bits = bits + (-lp.gather(-1, t[:, None])[:, 0] / 0.6931).tolist()
         start = a if j.prev_logits is not None else a + 1
         out = {"k": "read", "at": start, "bits": [round(v, 1) for v in bits[: b - start]]}
@@ -359,6 +360,8 @@ class Engine:
                 self._finish(m, j, "cancel")
                 return
         t, said = time.time(), 0
+        if m.members != m.live and len(m.live) > 1:  # a batch is a second copy of everyone in it
+            self._room(SPARE + sum(m.seqs[j.seq_id].cache.n[0] + 384 for j in m.live) * m.weight)
         for jobs, batch in list(m.assemble()):
             x, taps = g.lean.step(torch.tensor([j.next for j in jobs], device=g.device), batch or m.seqs[jobs[0].seq_id].cache)
             for j in jobs:

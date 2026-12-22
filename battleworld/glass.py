@@ -254,14 +254,18 @@ class Glass:
 
     @torch.inference_mode()
     def read(self, taps):
-        """taps [L, N, d] -> word ids [N, L, k] and their probability in percent."""
+        """taps [L, N, d] -> word ids [N, L, k] and their probability in percent.
+        Every word of the vocabulary for every layer is a lot of memory, so a few places at a time."""
+        if taps.shape[1] > 12:
+            got = [self.read(taps[:, i : i + 12]) for i in range(0, taps.shape[1], 12)]
+            return torch.cat([w for w, _ in got]), torch.cat([p for _, p in got])
         if self.lens is None:
             z = taps
         else:
             z = self.lens.carry(taps)
         z = self.norm(z.to(self.head.weight.dtype if self.head.weight.is_floating_point() else self.dt))
         lg = self.head(z).float()
-        lp = lg - lg.logsumexp(-1, keepdim=True)
+        lp = lg.sub_(lg.logsumexp(-1, keepdim=True))
         v, i = lp.topk(self.lens_k, dim=-1)
         return i.transpose(0, 1), (v.exp() * 100).round().to(torch.int16).transpose(0, 1)
 
